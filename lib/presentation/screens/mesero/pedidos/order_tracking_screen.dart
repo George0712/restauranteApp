@@ -16,6 +16,9 @@ class OrderTrackingScreen extends ConsumerStatefulWidget {
       _OrderTrackingScreenState();
 }
 
+// Provider para almacenar los niveles de prioridad de los pedidos
+final pedidosPriorityProvider = StateProvider<Map<String, String>>((ref) => {});
+
 class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
@@ -51,6 +54,20 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
     final pedidosAsync = ref.watch(pedidosStreamProvider);
     final size = MediaQuery.of(context).size;
     final isTablet = size.width > 900;
+    
+    // Cargar prioridades cuando cambien los pedidos (solo cuando hay datos nuevos)
+    ref.listen<AsyncValue<List<Pedido>>>(pedidosStreamProvider, (previous, next) {
+      next.whenData((pedidos) {
+        // Solo cargar si los pedidos realmente cambiaron
+        if (previous?.valueOrNull != pedidos) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              _loadPriorities(pedidos);
+            }
+          });
+        }
+      });
+    });
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -126,9 +143,11 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                             delegate: SliverChildBuilderDelegate(
                               (context, index) {
                                 final pedido = filtered[index];
-                                final statusColor = _statusColors[
-                                        pedido.status.toLowerCase()] ??
-                                    const Color(0xFF6366F1);
+                                // Si el pedido está pagado, usar el color de pagado
+                                final statusColor = pedido.pagado
+                                    ? _statusColors['pagado']!
+                                    : (_statusColors[pedido.status.toLowerCase()] ??
+                                        const Color(0xFF6366F1));
                                 final isPriority = _isPriority(pedido);
                                 return Padding(
                                   padding: EdgeInsets.only(
@@ -282,6 +301,13 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
         count: stats.deliveredCount,
         color: _statusColors['entregado']!,
         icon: Icons.delivery_dining,
+      ),
+      _StatusFilterData(
+        key: 'pagado',
+        label: 'Pagados',
+        count: stats.pagadoCount,
+        color: _statusColors['pagado']!,
+        icon: Icons.payment,
       ),
     ];
 
@@ -457,9 +483,32 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
         return false;
       }
 
-      if (_statusFilter != 'all' &&
-          pedido.status.toLowerCase() != _statusFilter) {
-        return false;
+      // Filtro de estado
+      if (_statusFilter != 'all') {
+        // Si el filtro es 'pagado', verificar el atributo pagado
+        if (_statusFilter == 'pagado') {
+          if (!pedido.pagado) return false;
+        } else {
+          // Para otros filtros, no mostrar pedidos pagados
+          if (pedido.pagado) return false;
+          
+          final status = pedido.status.toLowerCase();
+          final mode = pedido.mode.isNotEmpty ? pedido.mode.toLowerCase() : 'mesa';
+          
+          // Para mesas, terminado/listo se cuenta como entregado
+          if (_statusFilter == 'entregado' && mode == 'mesa') {
+            if (status != 'terminado' && status != 'listo' && status != 'entregado') {
+              return false;
+            }
+          } else if (_statusFilter == 'terminado' && mode != 'mesa') {
+            // Para llevar/domicilio, terminado/listo es el filtro correcto
+            if (status != 'terminado' && status != 'listo') {
+              return false;
+            }
+          } else if (status != _statusFilter) {
+            return false;
+          }
+        }
       }
 
       final reference = pedido.createdAt ?? pedido.updatedAt;
@@ -482,7 +531,32 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
           identifier.contains(query);
     }).toList();
 
+    // Ordenar con lógica de prioridad
     result.sort((a, b) {
+      final aIsPriority = _isPriority(a);
+      final bIsPriority = _isPriority(b);
+      final aStatus = a.status.toLowerCase();
+      final bStatus = b.status.toLowerCase();
+      
+      // Pedidos en preparación siempre primero
+      final aIsPreparing = aStatus == 'preparando';
+      final bIsPreparing = bStatus == 'preparando';
+      
+      if (aIsPreparing && !bIsPreparing) return -1;
+      if (!aIsPreparing && bIsPreparing) return 1;
+      
+      // Si ambos están en preparación, mantener orden original
+      if (aIsPreparing && bIsPreparing) {
+        final dateA = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final dateB = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return dateA.compareTo(dateB);
+      }
+      
+      // Pedidos prioritarios después de los que están en preparación
+      if (aIsPriority && !bIsPriority) return -1;
+      if (!aIsPriority && bIsPriority) return 1;
+      
+      // Si ambos tienen la misma prioridad, ordenar por fecha
       final dateA =
           a.createdAt ?? a.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
       final dateB =
@@ -498,9 +572,19 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
     int preparingCount = 0;
     int completedCount = 0;
     int deliveredCount = 0;
+    int pagadoCount = 0;
 
     for (final pedido in pedidos) {
-      switch (pedido.status.toLowerCase()) {
+      // Si está pagado, contar como pagado
+      if (pedido.pagado) {
+        pagadoCount++;
+        continue;
+      }
+      
+      final status = pedido.status.toLowerCase();
+      final mode = pedido.mode.isNotEmpty ? pedido.mode.toLowerCase() : 'mesa';
+      
+      switch (status) {
         case 'pendiente':
           pendingCount++;
           break;
@@ -509,7 +593,13 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
           break;
         case 'terminado':
         case 'listo':
-          completedCount++;
+          // Para mesas, terminado/listo significa entregado
+          // Para llevar/domicilio, terminado/listo es listo
+          if (mode == 'mesa') {
+            deliveredCount++;
+          } else {
+            completedCount++;
+          }
           break;
         case 'entregado':
           deliveredCount++;
@@ -522,14 +612,17 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
       preparingCount: preparingCount,
       completedCount: completedCount,
       deliveredCount: deliveredCount,
+      pagadoCount: pagadoCount,
     );
   }
 
   bool _isPriority(Pedido pedido) {
+    // Verificar en notas
     final notas = (pedido.notas ?? '').toLowerCase();
     if (notas.contains('[prioridad]')) {
       return true;
     }
+    // Verificar en extras
     if (pedido.extras.isNotEmpty) {
       final lastItems = pedido.extras.last.items;
       if (lastItems.any(
@@ -537,19 +630,72 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
         return true;
       }
     }
-    final priorityLevel =
-        (pedido.toJson()['priorityLevel'] ?? '').toString().toLowerCase();
+    // Verificar priorityLevel desde el provider
+    final priorityMap = ref.read(pedidosPriorityProvider);
+    final priorityLevel = (priorityMap[pedido.id] ?? '').toLowerCase();
     return priorityLevel == 'alta';
+  }
+  
+  // Cargar priorityLevel de todos los pedidos desde Firestore
+  Future<void> _loadPriorities(List<Pedido> pedidos) async {
+    try {
+      // Leer todos los documentos de una vez para mayor eficiencia
+      final ids = pedidos.map((p) => p.id).toList();
+      if (ids.isEmpty) return;
+      
+      // Dividir en lotes de 10 (límite de Firestore in query)
+      final priorityMap = <String, String>{};
+      for (var i = 0; i < ids.length; i += 10) {
+        final batch = ids.skip(i).take(10).toList();
+        try {
+          final docs = await Future.wait(
+            batch.map((id) => FirebaseFirestore.instance
+                .collection('pedido')
+                .doc(id)
+                .get()),
+          );
+          
+          for (final doc in docs) {
+            if (doc.exists) {
+              final data = doc.data();
+              final priorityLevel = data?['priorityLevel'] as String?;
+              if (priorityLevel != null) {
+                priorityMap[doc.id] = priorityLevel;
+              }
+            }
+          }
+        } catch (e) {
+          // Continuar con el siguiente lote
+        }
+      }
+      
+      if (mounted) {
+        ref.read(pedidosPriorityProvider.notifier).state = priorityMap;
+      }
+    } catch (e) {
+      // Error al cargar prioridades
+    }
   }
 
   Future<void> _togglePriority(Pedido pedido, bool currentPriority) async {
     try {
       final db = FirebaseFirestore.instance;
       final newPriority = !currentPriority;
+      final newPriorityLevel = newPriority ? 'alta' : 'normal';
 
-      await db.collection('pedidos').doc(pedido.id).update({
-        'priorityLevel': newPriority ? 'alta' : 'normal',
+      await db.collection('pedido').doc(pedido.id).update({
+        'priorityLevel': newPriorityLevel,
+        'updatedAt': FieldValue.serverTimestamp(),
       });
+      
+      // Actualizar el provider localmente
+      final priorityMap = Map<String, String>.from(ref.read(pedidosPriorityProvider));
+      priorityMap[pedido.id] = newPriorityLevel;
+      ref.read(pedidosPriorityProvider.notifier).state = priorityMap;
+      
+      SnackbarHelper.showSuccess(
+        newPriority ? 'Prioridad marcada' : 'Prioridad removida',
+      );
     } catch (e) {
       SnackbarHelper.showError('Error al actualizar prioridad: $e');
     }
@@ -566,6 +712,11 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
 
   Future<void> _openKitchenNoteDialog(Pedido pedido) async {
     final controller = TextEditingController();
+    // Cargar nota existente si hay
+    final existingNote = pedido.notas ?? '';
+    if (existingNote.isNotEmpty) {
+      controller.text = existingNote;
+    }
 
     final result = await showDialog<String>(
       context: context,
@@ -614,10 +765,12 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
     if (result != null && result.isNotEmpty) {
       try {
         final db = FirebaseFirestore.instance;
-        await db.collection('pedidos').doc(pedido.id).update({
-          'kitchenNote': result,
+        await db.collection('pedido').doc(pedido.id).update({
+          'notas': result,
           'kitchenNoteTimestamp': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
         });
+        SnackbarHelper.showSuccess('Nota enviada a cocina');
       } catch (e) {
         SnackbarHelper.showError('Error al enviar nota: $e');
       }
@@ -754,12 +907,14 @@ class _TrackingStats {
     required this.preparingCount,
     required this.completedCount,
     required this.deliveredCount,
+    required this.pagadoCount,
   });
 
   final int pendingCount;
   final int preparingCount;
   final int completedCount;
   final int deliveredCount;
+  final int pagadoCount;
 }
 
 class _StatusFilterData {
@@ -813,8 +968,7 @@ class _StatusChip extends StatelessWidget {
               ? [
                   BoxShadow(
                     color: data.color.withValues(alpha: 0.28),
-                    blurRadius: 16,
-                    offset: const Offset(0, 6),
+                    blurRadius: 4,
                   ),
                 ]
               : null,
@@ -889,7 +1043,8 @@ class _TrackingCard extends StatelessWidget {
     final priorityLabel = isPriority ? 'Prioridad' : 'Normal';
     final priorityColor =
         isPriority ? const Color(0xFFEF4444) : const Color(0xFF38BDF8);
-    final statusLabel = _statusText(pedido.status);
+    // Si el pedido está pagado, mostrar "Pagado" en lugar del status
+    final statusLabel = pedido.pagado ? 'Pagado' : _statusText(pedido.status);
 
     return GestureDetector(
       onTap: onTap,
@@ -908,11 +1063,9 @@ class _TrackingCard extends StatelessWidget {
             ),
           ],
         ),
-        child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Column(
+        child: Stack(
+          children: [
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
@@ -951,23 +1104,6 @@ class _TrackingCard extends StatelessWidget {
                         ],
                       ),
                     ),
-                    Container(
-                      padding:
-                          const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(14),
-                        color: statusColor.withValues(alpha: 0.18),
-                        border: Border.all(color: statusColor.withValues(alpha: 0.4)),
-                      ),
-                      child: Text(
-                        statusLabel,
-                        style: TextStyle(
-                          color: statusColor,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.3,
-                        ),
-                      ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 16),
@@ -986,56 +1122,47 @@ class _TrackingCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 18),
-                _OrderTimeline(status: pedido.status.toLowerCase()),
+                _OrderTimeline(
+                  status: pedido.status.toLowerCase(),
+                  mode: pedido.mode.isNotEmpty 
+                      ? pedido.mode.toLowerCase() 
+                      : 'mesa',
+                  isPagado: pedido.pagado,
+                ),
                 const SizedBox(height: 18),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: onTogglePriority,
-                        icon: Icon(
-                          isPriority ? Icons.bookmark_remove : Icons.bookmark_add,
-                          size: 18,
-                        ),
-                        label: Text(
-                            isPriority ? 'Quitar prioridad' : 'Marcar prioridad'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          side:
-                              BorderSide(color: Colors.white.withValues(alpha: 0.3)),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: onSendNote,
-                        icon: const Icon(Icons.message_rounded, size: 18),
-                        label: const Text('Nota a cocina'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF6366F1),
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                _buildActionButtons(
+                  pedido: pedido,
+                  isPriority: isPriority,
+                  onTogglePriority: onTogglePriority,
+                  onSendNote: onSendNote,
                 ),
               ],
             ),
-          ),
-          const SizedBox(width: 12),
-          Icon(
-            Icons.arrow_forward_ios_rounded,
-            color: Colors.white.withValues(alpha: 0.5),
-            size: 20,
-          ),
-        ],
-      ),
+            // Estado en la esquina superior derecha
+            Positioned(
+              top: 0,
+              right: 0,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  borderRadius: const BorderRadius.all(Radius.circular(20)),
+                  color: statusColor.withValues(alpha: 0.18),
+                  border: Border.all(color: statusColor.withValues(alpha: 0.4)),
+                ),
+                child: Text(
+                  statusLabel,
+                  style: TextStyle(
+                    color: statusColor,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 11,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1043,6 +1170,16 @@ class _TrackingCard extends StatelessWidget {
   static String _locationLabel(Pedido pedido) {
     final mesaNombre = (pedido.mesaNombre ?? '').trim();
     if (mesaNombre.isNotEmpty) {
+      // Si ya contiene "mesa" o "Mesa", devolverlo tal cual
+      // Si no, verificar si es solo un número y agregar "Mesa"
+      final lowerMesa = mesaNombre.toLowerCase();
+      if (lowerMesa.contains('mesa')) {
+        return mesaNombre;
+      }
+      // Si es solo un número, agregar "Mesa"
+      if (RegExp(r'^\d+$').hasMatch(mesaNombre)) {
+        return 'Mesa $mesaNombre';
+      }
       return mesaNombre;
     }
     final clienteNombre = (pedido.clienteNombre ?? '').trim();
@@ -1093,6 +1230,101 @@ class _TrackingCard extends StatelessWidget {
       default:
         return status;
     }
+  }
+
+  static Widget _buildActionButtons({
+    required Pedido pedido,
+    required bool isPriority,
+    required VoidCallback onTogglePriority,
+    required VoidCallback onSendNote,
+  }) {
+    final status = pedido.status.toLowerCase();
+    final mode = pedido.mode.isNotEmpty ? pedido.mode.toLowerCase() : 'mesa';
+    final isPagado = pedido.pagado;
+    
+    // Determinar si mostrar los botones
+    // Para mesas: ocultar si ya salió de cocina (terminado, entregado) o si está pagado
+    // Para llevar/domicilio: ocultar si está pagado o entregado
+    bool shouldShowButtons = false;
+    
+    if (mode == 'mesa') {
+      // En mesa, solo mostrar botones si está pendiente o preparando y NO está pagado
+      shouldShowButtons = (status == 'pendiente' || status == 'preparando') && !isPagado;
+    } else {
+      // Para llevar/domicilio, mostrar si no está pagado Y no está entregado
+      shouldShowButtons = !isPagado && status != 'entregado';
+    }
+    
+    if (!shouldShowButtons) {
+      // Solo mostrar el icono de flecha
+      return Column(
+        children: [
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Icon(
+              Icons.arrow_forward_ios_rounded,
+              color: Colors.white.withValues(alpha: 0.3),
+              size: 14,
+            ),
+          ),
+        ],
+      );
+    }
+    
+    // Mostrar los botones de acción
+    return Column(
+      children: [
+        SizedBox(
+          width: double.infinity,
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: onTogglePriority,
+                  icon: Icon(
+                    isPriority ? Icons.bookmark_remove : Icons.bookmark_add,
+                    size: 18,
+                  ),
+                  label: Text(
+                      isPriority ? 'Quitar prioridad' : 'Marcar prioridad'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: BorderSide(color: Colors.white.withValues(alpha: 0.3)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: onSendNote,
+                  icon: const Icon(Icons.message_rounded, size: 18),
+                  label: const Text('Nota a cocina'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF6366F1),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerRight,
+          child: Icon(
+            Icons.arrow_forward_ios_rounded,
+            color: Colors.white.withValues(alpha: 0.3),
+            size: 14,
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -1228,20 +1460,39 @@ class _ScrollToTopButtonState extends State<_ScrollToTopButton> {
 
 // Timeline widget showing order progress
 class _OrderTimeline extends StatelessWidget {
-  const _OrderTimeline({required this.status});
+  const _OrderTimeline({
+    required this.status,
+    required this.mode,
+    required this.isPagado,
+  });
 
   final String status;
+  final String mode;
+  final bool isPagado;
 
   @override
   Widget build(BuildContext context) {
-    final stages = [
-      const _TimelineStage(label: 'Pendiente', key: 'pendiente', icon: Icons.access_time),
-      const _TimelineStage(label: 'Cocina', key: 'preparando', icon: Icons.restaurant),
-      const _TimelineStage(label: 'Listo', key: 'terminado', icon: Icons.check_circle),
-      const _TimelineStage(label: 'Entregado', key: 'entregado', icon: Icons.delivery_dining),
-    ];
+    // Para pedidos de mesa: Pendiente -> Cocina -> Entregado -> Pagado
+    // Para pedidos para llevar/domicilio: Pendiente -> Cocina -> Listo -> Entregado
+    final isMesa = mode == 'mesa';
+    
+    final stages = isMesa
+        ? [
+            const _TimelineStage(label: 'Pendiente', key: 'pendiente', icon: Icons.access_time),
+            const _TimelineStage(label: 'Cocina', key: 'preparando', icon: Icons.restaurant),
+            const _TimelineStage(label: 'Entregado', key: 'entregado', icon: Icons.room_service),
+            const _TimelineStage(label: 'Pagado', key: 'pagado', icon: Icons.payment),
+          ]
+        : [
+            const _TimelineStage(label: 'Pendiente', key: 'pendiente', icon: Icons.access_time),
+            const _TimelineStage(label: 'Cocina', key: 'preparando', icon: Icons.restaurant),
+            const _TimelineStage(label: 'Listo', key: 'terminado', icon: Icons.check_circle),
+            const _TimelineStage(label: 'Entregado', key: 'entregado', icon: Icons.delivery_dining),
+          ];
 
-    final currentIndex = _getCurrentStageIndex(status);
+    final currentIndex = _getCurrentStageIndex(status, isMesa, isPagado);
+    // Si está pagado y es el último estado, marcarlo como completado también
+    final isLastStageCompleted = isPagado && currentIndex == stages.length - 1;
 
     return Row(
       children: [
@@ -1250,19 +1501,22 @@ class _OrderTimeline extends StatelessWidget {
             child: _TimelineStageItem(
               stage: stages[i],
               isActive: i <= currentIndex,
-              isCompleted: i < currentIndex,
+              isCompleted: i < currentIndex || (i == currentIndex && isLastStageCompleted),
             ),
           ),
           if (i < stages.length - 1)
-            Expanded(
-              child: Container(
-                height: 2,
-                margin: const EdgeInsets.symmetric(horizontal: 4),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: i < currentIndex
-                        ? [const Color(0xFF22C55E), const Color(0xFF22C55E)]
-                        : [Colors.white.withValues(alpha: 0.2), Colors.white.withValues(alpha: 0.2)],
+            SizedBox(
+              width: 20,
+              child: Center(
+                child: Container(
+                  height: 2,
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: i < currentIndex
+                          ? [const Color(0xFF22C55E), const Color(0xFF22C55E)]
+                          : [Colors.white.withValues(alpha: 0.2), Colors.white.withValues(alpha: 0.2)],
+                    ),
                   ),
                 ),
               ),
@@ -1272,19 +1526,28 @@ class _OrderTimeline extends StatelessWidget {
     );
   }
 
-  int _getCurrentStageIndex(String status) {
-    switch (status) {
+  int _getCurrentStageIndex(String status, bool isMesa, bool isPagado) {
+    // Si el pedido está pagado, mostrar el último estado
+    if (isPagado) {
+      return isMesa ? 3 : 3; // Último estado en ambos casos
+    }
+    
+    switch (status.toLowerCase()) {
       case 'pendiente':
       case 'nuevo':
         return 0;
       case 'preparando':
+      case 'en_preparacion':
         return 1;
       case 'terminado':
       case 'listo':
-        return 2;
+        // Si es mesa, terminado/listo significa que ya está entregado (índice 2)
+        // Si es para llevar/domicilio, está listo pero no entregado (índice 2)
+        return isMesa ? 2 : 2;
       case 'entregado':
-      case 'pagado':
-        return 3;
+        // Para pedidos de mesa, entregado es el paso 2 (antes de pagado)
+        // Para otros modos, entregado es el último paso (índice 3)
+        return isMesa ? 2 : 3;
       default:
         return 0;
     }
@@ -1357,13 +1620,13 @@ class _TimelineStageItem extends StatelessWidget {
 }
 
 // Order details sheet
-class _OrderDetailsSheet extends StatelessWidget {
+class _OrderDetailsSheet extends ConsumerWidget {
   const _OrderDetailsSheet({required this.pedido});
 
   final Pedido pedido;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final itemsCount = pedido.items.fold<int>(0, (total, item) => total + item.cantidad);
 
     return Container(
@@ -1478,7 +1741,7 @@ class _OrderDetailsSheet extends StatelessWidget {
           ),
           const SizedBox(height: 20),
           // Items list
-          Expanded(
+          Flexible(
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Column(
