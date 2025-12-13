@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -24,125 +26,151 @@ class _ListCardsAdditionalsState extends ConsumerState<ListCardsAdditionals> {
       data: (additionals) {
         if (additionals.isEmpty) {
           return buildEmptyState(
-            context, 
-            'No hay adicionales registrados', 
+            context,
+            'No hay adicionales registrados',
             Icons.category_outlined,
           );
         }
 
-        return GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          padding: EdgeInsets.zero,
-          itemCount: additionals.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
-            childAspectRatio: 1.8,
-          ),
-          itemBuilder: (context, index) {
-            final additional = additionals[index];
-            return GestureDetector(
-              onTap: () => _showAdditionalOptions(context, ref, additional),
-              child: Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      Colors.white,
-                      Colors.white.withAlpha(160),
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: additional.disponible
-                        ? Colors.green.withAlpha(80)
-                        : Colors.red.withAlpha(80),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withAlpha(10),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                padding: const EdgeInsets.all(12),
-                child: Stack(
-                  children: [
-                    // CONTENIDO CENTRADO (Nombre y precio)
-                    Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            additional.name,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                              color: Colors.black,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '\$${additional.price.toStringAsFixed(0).replaceAllMapped(
-                                  RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
-                                  (Match m) => '${m[1]}.',
-                                )}',
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: Theme.of(context).primaryColor,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                        ],
-                      ),
-                    ),
-                    // Badge de disponibilidad
-                    Positioned(
-                      top: 0,
-                      right: 0,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: additional.disponible
-                                ? [
-                                    const Color(0xFF10B981),
-                                    const Color(0xFF059669),
-                                  ]
-                                : [
-                                    const Color(0xFFEF4444),
-                                    const Color(0xFFDC2626),
-                                  ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                          boxShadow: [
-                            BoxShadow(
-                              color: (additional.disponible
-                                      ? const Color(0xFF10B981)
-                                      : const Color(0xFFEF4444))
-                                  .withValues(alpha: 0.4),
-                              blurRadius: 4,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            const spacing = 12.0;
+            const minTileWidth = 160.0;
+
+            final textScale =
+                MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.3);
+
+            final crossAxisCount =
+                ((constraints.maxWidth + spacing) / (minTileWidth + spacing))
+                    .floor()
+                    .clamp(2, 4);
+
+            final tileWidth =
+                (constraints.maxWidth - (spacing * (crossAxisCount - 1))) /
+                    crossAxisCount;
+
+            // Altura objetivo basada en contenido (padding + 2 líneas de nombre + precio)
+            final desiredHeight = math.max(120.0 * textScale, tileWidth * 0.65);
+            final childAspectRatio = tileWidth / desiredHeight;
+
+            return GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: EdgeInsets.zero,
+              itemCount: additionals.length,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: crossAxisCount,
+                crossAxisSpacing: spacing,
+                mainAxisSpacing: spacing,
+                childAspectRatio: childAspectRatio,
               ),
+              itemBuilder: (context, index) {
+                final additional = additionals[index];
+                return GestureDetector(
+                  onTap: () =>
+                      _showAdditionalOptions(context, ref, additional),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          Colors.white,
+                          Colors.white.withAlpha(160),
+                        ],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: additional.disponible
+                            ? Colors.green.withAlpha(80)
+                            : Colors.red.withAlpha(80),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withAlpha(10),
+                          blurRadius: 8,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    padding: const EdgeInsets.all(12),
+                    child: Stack(
+                      children: [
+                        // CONTENIDO CENTRADO (Nombre y precio)
+                        Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                additional.name,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                  color: Colors.black,
+                                ),
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '\$${additional.price.toStringAsFixed(0).replaceAllMapped(
+RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
+                                      (Match m) => '${m[1]}.',
+                                    )}',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: Theme.of(context).primaryColor,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ],
+                          ),
+                        ),
+                        // Badge de disponibilidad
+                        Positioned(
+                          top: 0,
+                          right: 0,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: additional.disponible
+                                    ? [
+                                        const Color(0xFF10B981),
+                                        const Color(0xFF059669),
+                                      ]
+                                    : [
+                                        const Color(0xFFEF4444),
+                                        const Color(0xFFDC2626),
+                                      ],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                              borderRadius: BorderRadius.circular(12),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: (additional.disponible
+                                          ? const Color(0xFF10B981)
+                                          : const Color(0xFFEF4444))
+                                      .withValues(alpha: 0.4),
+                                  blurRadius: 4,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
             );
           },
         );

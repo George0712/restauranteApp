@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:audioplayers/audioplayers.dart';
 
@@ -520,32 +521,28 @@ class _HomeMeseroScreenState extends ConsumerState<HomeMeseroScreen> {
         const SizedBox(height: 12),
         LayoutBuilder(
           builder: (context, constraints) {
-            final width = constraints.maxWidth;
-            int crossAxisCount;
+            const spacing = 14.0;
+            const minTileWidth = 180.0;
 
-            if (isTablet) {
-              crossAxisCount = 4;
-            } else if (width >= 540) {
-              crossAxisCount = 3;
-            } else if (width >= 360) {
-              crossAxisCount = 2;
-            } else {
-              crossAxisCount = 1;
-            }
+            final textScale =
+                MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.3);
 
-            final bool isCompact = !isTablet && crossAxisCount >= 3;
-            final bool isSingleColumn = crossAxisCount == 1;
+            // Mantiene 2 columnas en móviles y crece según el ancho real (sin depender de un umbral rígido)
+            final crossAxisCount =
+                ((constraints.maxWidth + spacing) / (minTileWidth + spacing))
+                    .floor()
+                    .clamp(2, 4);
 
-            final double aspectRatio;
-            if (isTablet) {
-              aspectRatio = 2.6;
-            } else if (isSingleColumn) {
-              aspectRatio = 3.4;
-            } else if (isCompact) {
-              aspectRatio = 2.4;
-            } else {
-              aspectRatio = 2.7;
-            }
+            final tileWidth =
+                (constraints.maxWidth - (spacing * (crossAxisCount - 1))) /
+                    crossAxisCount;
+
+            // Altura objetivo basada en el contenido (icono + texto + padding)
+            final baseHeight = isTablet ? 122.0 : 82.0;
+            final desiredHeight =
+                math.max(baseHeight * textScale, tileWidth * 0.45);
+
+            final aspectRatio = tileWidth / desiredHeight;
 
             return GridView.builder(
               itemCount: actions.length,
@@ -553,16 +550,14 @@ class _HomeMeseroScreenState extends ConsumerState<HomeMeseroScreen> {
               physics: const NeverScrollableScrollPhysics(),
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: crossAxisCount,
-                mainAxisSpacing: 14,
-                crossAxisSpacing: 14,
+                mainAxisSpacing: spacing,
+                crossAxisSpacing: spacing,
                 childAspectRatio: aspectRatio,
               ),
               itemBuilder: (context, index) {
                 return _QuickActionCard(
                   action: actions[index],
                   isTablet: isTablet,
-                  isCompact: isCompact,
-                  isSingleColumn: isSingleColumn,
                 );
               },
             );
@@ -804,48 +799,27 @@ class _QuickAction {
 class _QuickActionCard extends StatelessWidget {
   final _QuickAction action;
   final bool isTablet;
-  final bool isCompact;
-  final bool isSingleColumn;
 
   const _QuickActionCard({
     required this.action,
     required this.isTablet,
-    required this.isCompact,
-    required this.isSingleColumn,
   });
 
   @override
   Widget build(BuildContext context) {
-    final double minHeight;
-    if (isTablet) {
-      minHeight = 122;
-    } else if (isSingleColumn) {
-      minHeight = 110;
-    } else if (isCompact) {
-      minHeight = 96;
-    } else {
-      minHeight = 104;
-    }
-
-    final double iconScale = isCompact ? 0.9 : 1.0;
     final double spacing = isTablet ? 14 : 12;
 
     final TextStyle titleStyle = TextStyle(
       color: Colors.white,
-      fontSize: isTablet
-          ? 18
-          : isCompact
-              ? 15
-              : 16,
+      fontSize: isTablet ? 18 : 16,
       fontWeight: FontWeight.w700,
     );
 
     return GestureDetector(
       onTap: action.onTap,
       child: Container(
-        constraints: BoxConstraints(minHeight: minHeight),
         padding: EdgeInsets.symmetric(
-          horizontal: isTablet || isSingleColumn ? 18 : 14,
+          horizontal: isTablet ? 18 : 14,
           vertical: isTablet ? 16 : 14,
         ),
         decoration: BoxDecoration(
@@ -867,7 +841,7 @@ class _QuickActionCard extends StatelessWidget {
           children: [
             Center(
               child: Transform.scale(
-                scale: iconScale,
+                scale: isTablet ? 1.2 : 1.0,
                 child: action.icon,
               ),
             ),
@@ -883,7 +857,7 @@ class _QuickActionCard extends StatelessWidget {
             Icon(
               Icons.arrow_forward_ios_rounded,
               color: Colors.white.withValues(alpha: 0.9),
-              size: isCompact ? 16 : 18,
+              size: isTablet ? 18 : 16,
             ),
           ],
         ),

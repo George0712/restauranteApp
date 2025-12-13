@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -116,11 +117,13 @@ class TopProductMetric {
   final String name;
   final int quantity;
   final double total;
+  final String category;
 
   const TopProductMetric({
     required this.name,
     required this.quantity,
     required this.total,
+    required this.category,
   });
 }
 
@@ -315,67 +318,125 @@ final orderStatusSummaryProvider =
 final topProductsProvider = StreamProvider<List<TopProductMetric>>((ref) {
   final firestore = ref.watch(firestoreProvider);
 
-  return firestore
+  const bebidasCategoryId = 'VMWrjjgBYcV8ZnkqeAWy';
+
+  final ordersStream = firestore
       .collection('pedido')
       .where('pagado', isEqualTo: true)
-      .snapshots()
-      .map((snapshot) {
+      .snapshots();
+
+  final productsStream = firestore.collection('producto').snapshots();
+
+  final controller = StreamController<List<TopProductMetric>>();
+
+  QuerySnapshot<Map<String, dynamic>>? lastOrders;
+  QuerySnapshot<Map<String, dynamic>>? lastProducts;
+
+  void recompute() {
+    if (lastOrders == null || lastProducts == null) return;
+
     final now = DateTime.now();
     final startDate = DateTime(now.year, now.month, now.day)
         .subtract(const Duration(days: 6));
 
+    // Map productoId -> categoryId
+    final productCategoryById = <String, String>{};
+    for (final doc in lastProducts!.docs) {
+      final data = doc.data();
+      final categoryId = (data['categoryId'] ??
+              data['categoriaId'] ??
+              data['category'] ??
+              data['categoria'] ??
+              '')
+          .toString();
+      productCategoryById[doc.id] = categoryId;
+    }
+
     final Map<String, _ProductAccumulator> aggregated = {};
 
-    for (final doc in snapshot.docs) {
+    for (final doc in lastOrders!.docs) {
       final data = doc.data();
 
-      // Filtrar por últimos 7 días
       final createdAt = _parseTimestamp(data['createdAt']) ??
           _parseTimestamp(data['fechaCreacion']) ??
           _parseTimestamp(data['fecha']);
-
       if (createdAt == null) continue;
 
       final dayKey = DateTime(createdAt.year, createdAt.month, createdAt.day);
       if (dayKey.isBefore(startDate)) continue;
 
       final items = data['items'] ?? data['productos'];
+      if (items is! List) continue;
 
-      if (items is List) {
-        for (final item in items) {
-          if (item is Map<String, dynamic>) {
-            final name =
-                (item['name'] ?? item['nombre'] ?? 'Producto').toString();
-            final quantity =
-                (item['quantity'] ?? item['cantidad'] ?? 0) as num?;
-            final price = (item['price'] ?? item['precio'] ?? 0) as num?;
+      for (final item in items) {
+        if (item is! Map<String, dynamic>) continue;
 
-            final safeQuantity = quantity?.toInt() ?? 0;
-            final safeTotal = (price?.toDouble() ?? 0) * safeQuantity;
+        final productId =
+            (item['productId'] ?? item['id'] ?? item['productoId'] ?? '')
+                .toString();
+        final categoryId = productCategoryById[productId] ?? '';
 
-            final accumulator = aggregated.putIfAbsent(
-              name,
-              () => _ProductAccumulator(name: name),
-            );
+        // Excluir bebidas del ranking
+        if (categoryId == bebidasCategoryId) continue;
 
-            accumulator.quantity += safeQuantity;
-            accumulator.total += safeTotal;
-          }
-        }
+        final name = (item['name'] ?? item['nombre'] ?? 'Producto').toString();
+        final quantity = (item['quantity'] ?? item['cantidad'] ?? 0) as num?;
+        final price = (item['price'] ?? item['precio'] ?? 0) as num?;
+
+        final safeQuantity = quantity?.toInt() ?? 0;
+        if (safeQuantity == 0) continue;
+
+        final safeTotal = (price?.toDouble() ?? 0) * safeQuantity;
+
+        // Clave por productId para evitar colisiones de nombres
+        final key = productId.isNotEmpty ? productId : name;
+
+        final accumulator = aggregated.putIfAbsent(
+          key,
+          () => _ProductAccumulator(name: name, category: categoryId),
+        );
+
+        accumulator.quantity += safeQuantity;
+        accumulator.total += safeTotal;
       }
     }
 
-    final List<TopProductMetric> products = aggregated.values
+    final products = aggregated.values
         .map((value) => TopProductMetric(
               name: value.name,
               quantity: value.quantity,
               total: value.total,
+              category: value.category,
             ))
         .toList();
 
     products.sort((a, b) => b.quantity.compareTo(a.quantity));
-    return products.take(5).toList();
+    controller.add(products.take(5).toList());
+  }
+
+  final ordersSub = ordersStream.listen(
+    (snap) {
+      lastOrders = snap;
+      recompute();
+    },
+    onError: controller.addError,
+  );
+
+  final productsSub = productsStream.listen(
+    (snap) {
+      lastProducts = snap;
+      recompute();
+    },
+    onError: controller.addError,
+  );
+
+  ref.onDispose(() {
+    ordersSub.cancel();
+    productsSub.cancel();
+    controller.close();
   });
+
+  return controller.stream;
 });
 
 DateTime? _parseTimestamp(dynamic value) {
@@ -399,8 +460,9 @@ class _ProductAccumulator {
   final String name;
   int quantity;
   double total;
+  String category;
 
-  _ProductAccumulator({required this.name})
+  _ProductAccumulator({required this.name, required this.category})
       : quantity = 0,
         total = 0.0;
 }

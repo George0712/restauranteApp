@@ -874,6 +874,11 @@ class _HomeAdminScreenState extends ConsumerState<HomeAdminScreen> {
   }
 
   Widget _buildTopProductsCard(List<TopProductMetric> products) {
+    const bebidasCategoryId = 'VMWrjjgBYcV8ZnkqeAWy';
+    final filteredProducts = products
+        .where((p) => p.category != bebidasCategoryId)
+        .toList();
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: _glassDecoration(const Color(0xFFFACC15)),
@@ -919,7 +924,7 @@ class _HomeAdminScreenState extends ConsumerState<HomeAdminScreen> {
             ],
           ),
           const SizedBox(height: 20),
-          if (products.isEmpty)
+          if (filteredProducts.isEmpty)
             Text(
               'Aún no hay datos suficientes para mostrar productos destacados.',
               style: TextStyle(color: Colors.white.withValues(alpha: 0.7)),
@@ -928,13 +933,13 @@ class _HomeAdminScreenState extends ConsumerState<HomeAdminScreen> {
             ListView.separated(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              itemCount: products.length,
+              itemCount: filteredProducts.length,
               separatorBuilder: (_, __) => Divider(
                 color: Colors.white.withValues(alpha: 0.08),
                 height: 18,
               ),
               itemBuilder: (context, index) {
-                final product = products[index];
+                final product = filteredProducts[index];
                 return Row(
                   children: [
                     Container(

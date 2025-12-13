@@ -1,5 +1,7 @@
 ﻿import 'dart:async';
 import 'dart:developer' as developer;
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -72,6 +74,7 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isTablet = MediaQuery.of(context).size.width >= 600;
     final mesasAsync = ref.watch(mesasStreamProvider);
 
     return mesasAsync.when(
@@ -110,7 +113,7 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
                     children: [
                       _buildResumenMesas(mesas),
                       Expanded(
-                        child: _buildGridMesas(mesasFiltradas),
+                        child: _buildGridMesas(mesasFiltradas, isTablet),
                       ),
                     ],
                   ),
@@ -544,15 +547,24 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
     }
   }
 
-  Widget _buildGridMesas(List<MesaModel> mesas) {
+  Widget _buildGridMesas(List<MesaModel> mesas, isTablet) {
     final sinFiltro = filtro == 'Todas';
     final width = MediaQuery.of(context).size.width;
     final crossAxisCount = _gridColumnCount(width);
-    final childAspectRatio = width >= 1100
-        ? 1.05
-        : width >= 900
-            ? 0.95
-            : 0.8;
+
+    const horizontalPadding = 16.0;
+    const spacing = 14.0;
+
+    final textScale =
+        MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.3);
+
+    final availableWidth = width - (horizontalPadding * 2) -
+        (spacing * (crossAxisCount - 1));
+    final tileWidth = availableWidth / crossAxisCount;
+
+    // Altura objetivo basada en contenido (tag estado + título + capacidad + chips + footer)
+    final desiredHeight = math.max(240.0 * textScale, tileWidth * 1.25);
+    final childAspectRatio = tileWidth / desiredHeight;
 
     return RefreshIndicator(
       color: const Color(0xFF8B5CF6),
@@ -733,13 +745,12 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
               ),
               const SizedBox(height: 8),
             ],
-            if (mesa.estado == 'ocupada') ...[
-              const Spacer(),
-              _buildTiempoActivoChip(colorEstado, mesa),
-            ] else if (mesa.estado == 'reservada') ...[
-              const Spacer(),
-              _buildReservaChip(colorEstado, mesa),
-            ] else ...[
+            const Spacer(),
+            if (mesa.estado == 'ocupada')
+              _buildTiempoActivoChip(colorEstado, mesa)
+            else if (mesa.estado == 'reservada')
+              _buildReservaChip(colorEstado, mesa)
+            else
               Text(
                 'Disponible para asignar',
                 style: TextStyle(
@@ -748,8 +759,7 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
                   fontWeight: FontWeight.w500,
                 ),
               ),
-            ],
-            const Spacer(),
+            const SizedBox(height: 12),
             Divider(color: Colors.white.withValues(alpha: 0.12)),
             Text(
               isSelected ? 'Acciones rápidas' : 'Toca para gestionar',
