@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:restaurante_app/core/helpers/snackbar_helper.dart';
 import 'package:restaurante_app/presentation/providers/login/auth_service.dart';
+import 'package:restaurante_app/presentation/widgets/modal_reservar_mesa.dart';
 import 'package:restaurante_app/presentation/widgets/payment_bottom_sheet.dart';
 import 'package:uuid/uuid.dart';
 import 'package:go_router/go_router.dart';
@@ -422,7 +423,7 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
       builder: (context) => _AccionesRapidasMesaSheet(
         mesa: mesa,
         onCrearPedidoRapido: () => _crearPedidoRapido(mesa, closeSheet: true),
-        onReservarMesa: () => _reservarMesa(mesa, closeSheet: true),
+        onReservarMesa: () => reservarMesa(mesa, closeSheet: true),
         onVerPedido: () => _verPedido(mesa, closeSheet: true),
         onCobrarMesa: () => _cobrarMesa(mesa, closeSheet: true),
         onLiberarMesa: () => _liberarMesa(mesa, closeSheet: true),
@@ -432,7 +433,8 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
     );
   }
 
-  Future<void> _crearPedidoRapido(MesaModel mesa, {bool closeSheet = true}) async {
+  Future<void> _crearPedidoRapido(MesaModel mesa,
+      {bool closeSheet = true}) async {
     if (closeSheet && mounted) {
       Navigator.pop(context);
     }
@@ -1084,9 +1086,52 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
     }
   }
 
-  void _reservarMesa(MesaModel mesa, {bool closeSheet = true}) {
+  void reservarMesa(MesaModel mesa, {bool closeSheet = true}) async {
+    if (!mounted) return;
+
     if (closeSheet) {
-      context.pop();
+      Navigator.of(context).pop();
+    }
+
+    final resultado = await showModalBottomSheet<Map<String, String>?>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => Padding(
+        padding:
+            EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: ReservaMesaBottomSheet(mesa: mesa),
+      ),
+    );
+
+    if (resultado == null) return;
+
+    final String clienteRaw = resultado['cliente'] ?? '';
+    final String horaRaw = resultado['hora'] ?? '';
+
+    final mesaReservada = mesa.copyWith(
+      estado: 'reservada',
+      cliente: clienteRaw.isEmpty ? null : clienteRaw,
+      tiempo: horaRaw.isEmpty ? null : horaRaw,
+      fechaReserva: DateTime.now(),
+      pedidoId: null,
+      horaOcupacion: null,
+      total: null,
+    );
+
+    try {
+      await ref.read(mesasMeseroProvider.notifier).editarMesa(mesaReservada);
+      if (!mounted) return;
+
+      setState(() {
+        mesaSeleccionadaId = mesa.id;
+      });
+
+      SnackbarHelper.showSuccess('Mesa ${mesa.id} reservada correctamente.');
+    } catch (e) {
+      if (!mounted) return;
+      SnackbarHelper.showError(
+          'No se pudo reservar la mesa. Inténtalo nuevamente.');
     }
   }
 

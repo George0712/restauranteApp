@@ -1623,8 +1623,9 @@ class _TakeawayOrderCard extends StatelessWidget {
       final minutes = diff.inMinutes % 60;
       return 'Hace ${diff.inHours}h ${minutes}m';
     }
-    if (diff.inDays < 7)
+    if (diff.inDays < 7) {
       return 'Hace ${diff.inDays} dia${diff.inDays == 1 ? '' : 's'}';
+    }
     return DateFormat('dd MMM - HH:mm', 'es').format(date);
   }
 }
@@ -1842,156 +1843,153 @@ class _TakeawayCustomerSheetState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return DraggableScrollableSheet(
-      initialChildSize: 0.7,
-      minChildSize: 0.5,
-      maxChildSize: 0.95,
-      builder: (context, scrollController) {
-        return Container(
-          decoration: BoxDecoration(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-            gradient: const LinearGradient(
-              colors: [Color(0xFF1E1B4B), Color(0xFF111827)],
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-            ),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.45),
-                blurRadius: 30,
-                offset: const Offset(0, -8),
-              ),
-            ],
+    return Container(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.65,
+      ),
+      decoration: BoxDecoration(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        gradient: const LinearGradient(
+          colors: [Color(0xFF1E1B4B), Color(0xFF111827)],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.45),
+            blurRadius: 30,
           ),
-          child: Column(
-            children: [
-              _buildHandle(),
-              Expanded(
-                child: SingleChildScrollView(
-                  controller: scrollController,
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Nuevo Pedido Para Llevar',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'El pago se procesa al confirmar el pedido',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: Colors.white.withValues(alpha: 0.7),
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        _buildField(
-                          controller: _nombreController,
-                          label: 'Nombre del cliente *',
-                          hint: 'Ej. Ana Gomez',
-                          textInputAction: TextInputAction.next,
-                          validator: (value) {
-                            if (value == null || value.trim().isEmpty) {
-                              return 'Ingresa el nombre del cliente';
-                            }
-                            return null;
-                          },
-                        ),
-                        const SizedBox(height: 14),
-                        _buildField(
-                          controller: _telefonoController,
-                          label: 'Telefono de contacto *',
-                          hint: 'Ej. 320 123 4567',
-                          keyboardType: TextInputType.phone,
-                          textInputAction: TextInputAction.next,
-                          validator: (value) {
-                            final trimmed = value?.trim() ?? '';
-                            if (trimmed.isEmpty) {
-                              return 'Agrega el telefono de contacto';
-                            }
-                            if (trimmed.length < 7) {
-                              return 'El telefono es muy corto';
-                            }
-                            return null;
-                          },
-                        ),
-                        const SizedBox(height: 14),
-                        TextButton.icon(
-                          onPressed: () => setState(
-                              () => _showOptionalFields = !_showOptionalFields),
-                          icon: Icon(
-                            _showOptionalFields
-                                ? Icons.expand_less_rounded
-                                : Icons.expand_more_rounded,
-                            color: const Color(0xFF34D399),
-                          ),
-                          label: Text(
-                            _showOptionalFields
-                                ? 'Ocultar campos opcionales'
-                                : 'Mostrar campos opcionales',
-                            style: const TextStyle(color: Color(0xFF34D399)),
-                          ),
-                        ),
-                        if (_showOptionalFields) ...[
-                          const SizedBox(height: 14),
-                          _buildField(
-                            controller: _notasController,
-                            label: 'Notas (Opcional)',
-                            hint: 'Preferencias o indicaciones especiales',
-                            maxLines: 2,
-                            textInputAction: TextInputAction.done,
-                          ),
-                        ],
-                        const SizedBox(height: 22),
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.icon(
-                            icon: _submitting
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      valueColor: AlwaysStoppedAnimation<Color>(
-                                          Colors.white),
-                                    ),
-                                  )
-                                : const Icon(Icons.navigate_next_rounded),
-                            label: Text(_submitting
-                                ? 'Creando...'
-                                : 'Continuar con productos'),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: const Color(0xFF34D399),
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 20, vertical: 16),
-                              shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16)),
-                              textStyle: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 15,
-                              ),
-                            ),
-                            onPressed: _submitting ? null : _handleSubmit,
-                          ),
-                        ),
-                      ],
+        ],
+      ),
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).padding.bottom,
+      ),
+      child: Column(
+        children: [
+          _buildHandle(),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Nuevo Pedido Para Llevar',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'El pago se procesa al confirmar el pedido',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: Colors.white.withValues(alpha: 0.7),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    _buildField(
+                      controller: _nombreController,
+                      label: 'Nombre del cliente *',
+                      hint: 'Ej. Ana Gomez',
+                      textInputAction: TextInputAction.next,
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Ingresa el nombre del cliente';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                    _buildField(
+                      controller: _telefonoController,
+                      label: 'Telefono de contacto *',
+                      hint: 'Ej. 320 123 4567',
+                      keyboardType: TextInputType.phone,
+                      textInputAction: TextInputAction.next,
+                      validator: (value) {
+                        final trimmed = value?.trim() ?? '';
+                        if (trimmed.isEmpty) {
+                          return 'Agrega el telefono de contacto';
+                        }
+                        if (trimmed.length < 7) {
+                          return 'El telefono es muy corto';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                    TextButton.icon(
+                      onPressed: () => setState(
+                          () => _showOptionalFields = !_showOptionalFields),
+                      icon: Icon(
+                        _showOptionalFields
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        color: const Color(0xFF34D399),
+                      ),
+                      label: Text(
+                        _showOptionalFields
+                            ? 'Ocultar campos opcionales'
+                            : 'Mostrar campos opcionales',
+                        style: const TextStyle(color: Color(0xFF34D399)),
+                      ),
+                    ),
+                    if (_showOptionalFields) ...[
+                      const SizedBox(height: 14),
+                      _buildField(
+                        controller: _notasController,
+                        label: 'Notas (Opcional)',
+                        hint: 'Preferencias o indicaciones especiales',
+                        maxLines: 2,
+                        textInputAction: TextInputAction.done,
+                      ),
+                    ],
+                    const SizedBox(height: 22),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        icon: _submitting
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                      Colors.white),
+                                ),
+                              )
+                            : const Icon(Icons.navigate_next_rounded),
+                        label: Text(_submitting
+                            ? 'Creando...'
+                            : 'Continuar con productos'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF34D399),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 20, vertical: 16),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16)),
+                          textStyle: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                          ),
+                        ),
+                        onPressed: _submitting ? null : _handleSubmit,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 
