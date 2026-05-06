@@ -1,7 +1,20 @@
 import 'dart:developer' as developer;
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:restaurante_app/data/models/pedido.dart';
+
+void _logPedidos(String message, {Object? error, StackTrace? stackTrace}) {
+  if (kDebugMode) {
+    developer.log(message, error: error, stackTrace: stackTrace);
+  }
+}
+
+/// Pedidos operativos recientes (evita sincronizar toda la colección).
+DateTime _pedidosStreamLowerBound() {
+  final now = DateTime.now();
+  return now.subtract(const Duration(days: 45));
+}
 
 // Provider para filtrar por estado
 final pedidoStatusFilterProvider = StateProvider<String>((ref) => 'all');
@@ -43,10 +56,13 @@ final Map<String, String> _pedidosPriorityLevel = {}; // Map para almacenar prio
 
 // StreamProvider para obtener pedidos en tiempo real
 final pedidosStreamProvider = StreamProvider<List<Pedido>>((ref) {
-  developer.log("INICIANDO pedidosStreamProvider");
+  _logPedidos('INICIANDO pedidosStreamProvider');
+
+  final lower = Timestamp.fromDate(_pedidosStreamLowerBound());
 
   return FirebaseFirestore.instance
       .collection('pedido')
+      .where('createdAt', isGreaterThanOrEqualTo: lower)
       .orderBy('createdAt', descending: true)
       .snapshots()
       .asyncMap((snapshot) async {
@@ -94,7 +110,7 @@ final pedidosStreamProvider = StreamProvider<List<Pedido>>((ref) {
         _previousPedidosStatus[pedidoId] = currentStatus;
 
       } catch (e) {
-        developer.log('Error procesando cambio de pedido ${doc.id}: $e', error: e);
+        _logPedidos('Error procesando cambio de pedido ${doc.id}: $e', error: e);
       }
     }
 
@@ -110,14 +126,17 @@ final pedidosStreamProvider = StreamProvider<List<Pedido>>((ref) {
             now.difference(referenceDate) >= const Duration(hours: 3);
 
         if (shouldAutoCancel) {
-          developer.log('Pedido ${doc.id} supero las 3 horas pendiente; se cancela automaticamente.');
+          _logPedidos(
+              'Pedido ${doc.id} supero las 3 horas pendiente; se cancela automaticamente.');
           autoCancelFutures.add(
             doc.reference.update({
               'status': 'cancelado',
               'cancelledAt': FieldValue.serverTimestamp(),
               'updatedAt': FieldValue.serverTimestamp(),
             }).catchError((error) {
-              developer.log('Error al cancelar automaticamente el pedido ${doc.id}: $error', error: error);
+              _logPedidos(
+                  'Error al cancelar automaticamente el pedido ${doc.id}: $error',
+                  error: error);
             }),
           );
           continue;
@@ -133,7 +152,8 @@ final pedidosStreamProvider = StreamProvider<List<Pedido>>((ref) {
         
         pedidos.add(Pedido.fromJson({...data, 'id': doc.id}));
       } catch (e, stackTrace) {
-        developer.log('Error procesando pedido ${doc.id}: $e', error: e, stackTrace: stackTrace);
+        _logPedidos('Error procesando pedido ${doc.id}: $e',
+            error: e, stackTrace: stackTrace);
       }
     }
 
@@ -141,9 +161,15 @@ final pedidosStreamProvider = StreamProvider<List<Pedido>>((ref) {
       await Future.wait(autoCancelFutures);
     }
 
+    final currentIds = snapshot.docs.map((d) => d.id).toSet();
+    _previousPedidosStatus.removeWhere((id, _) => !currentIds.contains(id));
+    _seenPedidoTimestamps.removeWhere((id, _) => !currentIds.contains(id));
+    _pedidosPriorityLevel.removeWhere((id, _) => !currentIds.contains(id));
+
     return pedidos;
   }).handleError((error, stackTrace) {
-    developer.log('Error en stream de pedidos: $error', error: error, stackTrace: stackTrace);
+    _logPedidos('Error en stream de pedidos: $error',
+        error: error, stackTrace: stackTrace);
     throw error;
   });
 });
@@ -155,7 +181,7 @@ final pendingPedidosProvider = Provider<AsyncValue<List<Pedido>>>((ref) {
 
   return pedidosAsync.when(
     data: (pedidos) {
-      developer.log("PENDING PROVIDER: Recibidos ${pedidos.length} pedidos");
+      _logPedidos("PENDING PROVIDER: Recibidos ${pedidos.length} pedidos");
 
       final pendientes = pedidos.where((pedido) {
         final esPendiente = pedido.status == 'pendiente' || pedido.status == 'preparando';
@@ -168,15 +194,16 @@ final pendingPedidosProvider = Provider<AsyncValue<List<Pedido>>>((ref) {
 
       final ordenados = _sortByRecent(pendientes);
 
-      developer.log("PEDIDOS PENDIENTES FILTRADOS: ${pendientes.length}");
+      _logPedidos("PEDIDOS PENDIENTES FILTRADOS: ${pendientes.length}");
       return AsyncValue.data(ordenados);
     },
     loading: () {
-      developer.log("PENDING PROVIDER: Loading...");
+      _logPedidos("PENDING PROVIDER: Loading...");
       return const AsyncValue.loading();
     },
     error: (error, stack) {
-      developer.log("PENDING PROVIDER ERROR: $error", error: error, stackTrace: stack);
+      _logPedidos("PENDING PROVIDER ERROR: $error",
+          error: error, stackTrace: stack);
       return AsyncValue.error(error, stack);
     },
   );
@@ -189,31 +216,30 @@ final completedPedidosProvider = Provider<AsyncValue<List<Pedido>>>((ref) {
 
   return pedidosAsync.when(
     data: (pedidos) {
-      developer.log("COMPLETED PROVIDER: Recibidos ${pedidos.length} pedidos");
+      _logPedidos("COMPLETED PROVIDER: Recibidos ${pedidos.length} pedidos");
 
       final completados = pedidos.where((pedido) {
-        //Incluir TODOS los estados completados
         final esCompletado = pedido.status == 'terminado' ||
                             pedido.status == 'cancelado' ||
                             pedido.status == 'pagado' ||
                             pedido.status == 'entregado';
 
-        developer.log("Pedido ${pedido.id} - Status: '${pedido.status}' - Es completado: $esCompletado");
         return esCompletado;
       }).toList();
 
       // mostrar los más recientes primero
       final ordenados = _sortCompletedByMostRecent(completados);
 
-      developer.log("PEDIDOS COMPLETADOS FILTRADOS: ${completados.length}");
+      _logPedidos("PEDIDOS COMPLETADOS FILTRADOS: ${completados.length}");
       return AsyncValue.data(ordenados);
     },
     loading: () {
-      developer.log("COMPLETED PROVIDER: Loading...");
+      _logPedidos("COMPLETED PROVIDER: Loading...");
       return const AsyncValue.loading();
     },
     error: (error, stack) {
-      developer.log("COMPLETED PROVIDER ERROR: $error", error: error, stackTrace: stack);
+      _logPedidos("COMPLETED PROVIDER ERROR: $error",
+          error: error, stackTrace: stack);
       return AsyncValue.error(error, stack);
     },
   );
@@ -229,14 +255,14 @@ class CocinaNotifier extends StateNotifier<bool> {
   Future<void> startPreparation(String pedidoId) async {
     state = true;
     try {
-      developer.log("Iniciando preparación del pedido: $pedidoId");
+      _logPedidos("Iniciando preparación del pedido: $pedidoId");
       await _firestore.collection('pedido').doc(pedidoId).update({
         'status': 'preparando', // Usar 'status' y 'preparando' como en Firestore
         'updatedAt': FieldValue.serverTimestamp(),
       });
-      developer.log("Pedido $pedidoId marcado como 'preparando'");
+      _logPedidos("Pedido $pedidoId marcado como 'preparando'");
     } catch (e) {
-      developer.log("ERROR al iniciar preparación del pedido $pedidoId: $e", error: e);
+      _logPedidos("ERROR al iniciar preparación del pedido $pedidoId: $e", error: e);
       rethrow;
     } finally {
       state = false;
@@ -246,13 +272,13 @@ class CocinaNotifier extends StateNotifier<bool> {
   Future<void> finishOrder(String pedidoId, WidgetRef ref) async {
     state = true;
     try {
-      developer.log("Terminando pedido: $pedidoId");
+      _logPedidos("Terminando pedido: $pedidoId");
       await _firestore.collection('pedido').doc(pedidoId).update({
         'status': 'terminado', // Usar 'terminado' como en Firestore
         'completedAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
-      developer.log("Pedido $pedidoId marcado como 'terminado'");
+      _logPedidos("Pedido $pedidoId marcado como 'terminado'");
 
       // Activar notificación de pedido completado con timestamp único
       Future.microtask(() {
@@ -268,7 +294,7 @@ class CocinaNotifier extends StateNotifier<bool> {
         });
       });
     } catch (e) {
-      developer.log("ERROR al terminar pedido $pedidoId: $e", error: e);
+      _logPedidos("ERROR al terminar pedido $pedidoId: $e", error: e);
       rethrow;
     } finally {
       state = false;
@@ -278,16 +304,16 @@ class CocinaNotifier extends StateNotifier<bool> {
   Future<void> cancelOrder(String pedidoId) async {
     state = true;
     try {
-      developer.log("Cancelando pedido desde cocina: $pedidoId");
+      _logPedidos("Cancelando pedido desde cocina: $pedidoId");
       await _firestore.collection('pedido').doc(pedidoId).update({
         'status': 'cancelado',
         'cancelledBy': 'cocina', // ✅ Indicar que fue cancelado por cocina
         'cancelledAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
-      developer.log("Pedido $pedidoId marcado como 'cancelado' por cocina");
+      _logPedidos("Pedido $pedidoId marcado como 'cancelado' por cocina");
     } catch (e) {
-      developer.log("ERROR al cancelar pedido $pedidoId: $e", error: e);
+      _logPedidos("ERROR al cancelar pedido $pedidoId: $e", error: e);
       rethrow;
     } finally {
       state = false;
@@ -297,15 +323,15 @@ class CocinaNotifier extends StateNotifier<bool> {
   Future<void> reactivateOrder(String pedidoId) async {
     state = true;
     try {
-      developer.log("Reactivando pedido: $pedidoId");
+      _logPedidos("Reactivando pedido: $pedidoId");
       await _firestore.collection('pedido').doc(pedidoId).update({
         'status': 'pendiente',
         'cancelledBy': FieldValue.delete(), // ✅ Limpiar el campo cancelledBy
         'updatedAt': FieldValue.serverTimestamp(),
       });
-      developer.log("Pedido $pedidoId reactivado como 'pendiente'");
+      _logPedidos("Pedido $pedidoId reactivado como 'pendiente'");
     } catch (e) {
-      developer.log("ERROR al reactivar pedido $pedidoId: $e", error: e);
+      _logPedidos("ERROR al reactivar pedido $pedidoId: $e", error: e);
       rethrow;
     } finally {
       state = false;
@@ -315,7 +341,7 @@ class CocinaNotifier extends StateNotifier<bool> {
   // ✅ NUEVO: Marcar un item individual como preparado
   Future<void> toggleItemPreparation(String pedidoId, int itemIndex) async {
     try {
-      developer.log("Cambiando estado de preparación del item $itemIndex en pedido $pedidoId");
+      _logPedidos("Cambiando estado de preparación del item $itemIndex en pedido $pedidoId");
 
       final docRef = _firestore.collection('pedido').doc(pedidoId);
       final doc = await docRef.get();
@@ -339,9 +365,9 @@ class CocinaNotifier extends StateNotifier<bool> {
         'items': items,
       });
 
-      developer.log("Item $itemIndex del pedido $pedidoId actualizado");
+      _logPedidos("Item $itemIndex del pedido $pedidoId actualizado");
     } catch (e) {
-      developer.log("ERROR al actualizar item: $e", error: e);
+      _logPedidos("ERROR al actualizar item: $e", error: e);
       rethrow;
     }
   }
@@ -349,7 +375,7 @@ class CocinaNotifier extends StateNotifier<bool> {
   // ✅ NUEVO: Preparar todos los items de un pedido
   Future<void> prepareAllItems(String pedidoId, int itemCount) async {
     try {
-      developer.log("Preparando todos los items del pedido $pedidoId");
+      _logPedidos("Preparando todos los items del pedido $pedidoId");
 
       final docRef = _firestore.collection('pedido').doc(pedidoId);
       final doc = await docRef.get();
@@ -371,9 +397,9 @@ class CocinaNotifier extends StateNotifier<bool> {
         'items': items,
       });
 
-      developer.log("Todos los items del pedido $pedidoId marcados como preparados");
+      _logPedidos("Todos los items del pedido $pedidoId marcados como preparados");
     } catch (e) {
-      developer.log("ERROR al preparar todos los items: $e", error: e);
+      _logPedidos("ERROR al preparar todos los items: $e", error: e);
       rethrow;
     }
   }
@@ -390,7 +416,7 @@ final pedidoStatsProvider = Provider<AsyncValue<Map<String, int>>>((ref) {
 
   return pedidosAsync.when(
     data: (pedidos) {
-      developer.log("STATS PROVIDER: Calculando estadísticas para ${pedidos.length} pedidos");
+      _logPedidos("STATS PROVIDER: Calculando estadísticas para ${pedidos.length} pedidos");
       
       final stats = <String, int>{
         'pendiente': 0,
@@ -405,15 +431,15 @@ final pedidoStatsProvider = Provider<AsyncValue<Map<String, int>>>((ref) {
         stats[pedido.status] = (stats[pedido.status] ?? 0) + 1;
       }
 
-      developer.log("ESTADÍSTICAS: $stats");
+      _logPedidos("ESTADÍSTICAS: $stats");
       return AsyncValue.data(stats);
     },
     loading: () {
-      developer.log("STATS PROVIDER: Loading...");
+      _logPedidos("STATS PROVIDER: Loading...");
       return const AsyncValue.loading();
     },
     error: (e, st) {
-      developer.log("STATS PROVIDER ERROR: $e", error: e, stackTrace: st);
+      _logPedidos("STATS PROVIDER ERROR: $e", error: e, stackTrace: st);
       return AsyncValue.error(e, st);
     },
   );

@@ -177,6 +177,16 @@ class _TicketPreviewScreenState extends ConsumerState<TicketPreviewScreen> {
               onPressed: () => context.pop(),
               tooltip: 'Volver',
             ),
+            actions: [
+                IconButton(
+                  icon: const Icon(Icons.print, color: Colors.white),
+                  onPressed: () => _printTicket(pedidoData),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.share, color: Colors.white),
+                  onPressed: () => _shareTicket(pedidoData),
+                ),
+              ],
           ),
           extendBodyBehindAppBar: true,
           body: Container(
@@ -236,7 +246,7 @@ class _TicketPreviewScreenState extends ConsumerState<TicketPreviewScreen> {
                         subtotal: subtotal, descuento: descuento, total: total, formatter: _currency),
                     const SizedBox(height: 24),
                     // Botones de acción
-                    Row(
+                    /* Row(
                       children: [
                         Expanded(
                           child: OutlinedButton.icon(
@@ -276,8 +286,8 @@ class _TicketPreviewScreenState extends ConsumerState<TicketPreviewScreen> {
                           ),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 12),
+                    ), 
+                    const SizedBox(height: 12), */
                     SizedBox(
                       width: double.infinity,
                       child: OutlinedButton(

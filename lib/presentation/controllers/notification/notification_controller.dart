@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:restaurante_app/core/helpers/mesero_pedido_route.dart';
 import 'package:restaurante_app/data/models/notification_model.dart';
 import 'package:restaurante_app/data/models/pedido.dart';
 import 'package:restaurante_app/presentation/providers/cocina/cocina_provider.dart';
@@ -121,7 +122,7 @@ class NotificationController extends StateNotifier<NotificationState> {
         message: 'El pedido #$friendlyId $mesa espera confirmacion en cocina.',
         severity: NotificationSeverity.critical,
         timestamp: createdAt,
-        navigationRoute: '/cocina',
+        navigationRoute: '/cocinero/home',
       ),
       _buildNotification(
         id: 'admin-${pedido.id}-created-$timestamp',
@@ -168,7 +169,7 @@ class NotificationController extends StateNotifier<NotificationState> {
                 'El pedido #$friendlyId $mesa esta terminado y espera ser entregado.',
             severity: NotificationSeverity.critical,
             timestamp: now,
-            navigationRoute: '/mesero/pedidos',
+            navigationRoute: meseroPedidoDetailLocation(pedido),
             actionLabel: 'Ver pedido',
           ),
           _buildNotification(
@@ -191,7 +192,7 @@ class NotificationController extends StateNotifier<NotificationState> {
                 'El pedido #$friendlyId $mesa fue cancelado. Revisar con el cliente.',
             severity: NotificationSeverity.warning,
             timestamp: now,
-            navigationRoute: '/mesero/pedidos',
+            navigationRoute: meseroPedidoDetailLocation(pedido),
           ),
           _buildNotification(
             id: 'admin-${pedido.id}-cancelled',
@@ -258,6 +259,7 @@ class NotificationController extends StateNotifier<NotificationState> {
                 'El pedido #${_friendlyId(pedido.id)} lleva $elapsed minutos pendiente. Priorizar su preparacion.',
             severity: NotificationSeverity.warning,
             timestamp: now,
+            navigationRoute: '/cocinero/home',
           ),
         );
       }
@@ -273,6 +275,7 @@ class NotificationController extends StateNotifier<NotificationState> {
                 'El pedido #${_friendlyId(pedido.id)} lleva $elapsed minutos en preparacion. Coordinar con cocina.',
             severity: NotificationSeverity.warning,
             timestamp: now,
+            navigationRoute: meseroPedidoDetailLocation(pedido),
           ),
         );
       }
@@ -475,7 +478,7 @@ class NotificationController extends StateNotifier<NotificationState> {
           message: mensajeBase.toString(),
           severity: NotificationSeverity.info,
           timestamp: now,
-          navigationRoute: '/admin/mesas',
+          navigationRoute: '/admin/manage/mesas',
           metadata: metadata,
         ),
       );

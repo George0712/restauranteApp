@@ -1,0 +1,15 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "pedido",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "meseroId", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

@@ -112,7 +112,7 @@ class AuthController {
     _ref.invalidate(cocina.pedidoStatsProvider);
     _ref.invalidate(cocina.pedidoStatusFilterProvider);
 
-    _ref.invalidate(cocina_orders.ordersStreamProvider);
+    _ref.invalidate(cocina_orders.ordersAsyncProvider);
     _ref.invalidate(cocina_orders.pendingOrdersProvider);
     _ref.invalidate(cocina_orders.completedOrdersProvider);
     _ref.invalidate(cocina_orders.ordersNotifierProvider);
@@ -122,7 +122,15 @@ class AuthController {
     _ref.invalidate(admin_providers.adminControllerProvider);
     _ref.invalidate(admin_providers.productsProvider);
     _ref.invalidate(admin_providers.productsProviderCategory);
+    _ref.invalidate(admin_providers.adminPaidPedidosDocsProvider);
+    _ref.invalidate(admin_providers.completedTodayPedidosDocsProvider);
+    _ref.invalidate(admin_providers.orderStatusRecentPedidosDocsProvider);
     _ref.invalidate(admin_providers.totalVentasProvider);
+    _ref.invalidate(admin_providers.todaySalesProvider);
+    _ref.invalidate(admin_providers.averageTicketProvider);
+    _ref.invalidate(admin_providers.completedTodayProvider);
+    _ref.invalidate(admin_providers.orderStatusSummaryProvider);
+    _ref.invalidate(admin_providers.topProductsProvider);
     _ref.invalidate(admin_providers.ordenesProvider);
     _ref.invalidate(admin_providers.usuariosProvider);
     _ref.invalidate(admin_providers.productosProvider);

@@ -196,10 +196,15 @@ final pedidoConfirmadoProvider = Provider.family<bool, String?>((ref, pedidoId) 
   );
 });
 
-// Provider para obtener estadísticas de pedidos por estado
+// Provider para obtener estadísticas de pedidos por estado (ventana reciente).
 final pedidosStatsProvider = StreamProvider<Map<String, int>>((ref) {
+  final lower = DateTime.now().subtract(const Duration(days: 30));
   return FirebaseFirestore.instance
       .collection('pedido')
+      .where(
+        'createdAt',
+        isGreaterThanOrEqualTo: Timestamp.fromDate(lower),
+      )
       .snapshots()
       .map((snapshot) {
     final Map<String, int> stats = {

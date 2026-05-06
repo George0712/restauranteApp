@@ -34,40 +34,85 @@ final firestoreProvider = Provider<FirebaseFirestore>((ref) {
   return FirebaseFirestore.instance;
 });
 
-/// Ventas totales de los últimos 7 días - Solo cuenta pedidos PAGADOS
-final totalVentasProvider = StreamProvider<int>((ref) {
+DateTime? _parseTimestamp(dynamic value) {
+  if (value is Timestamp) {
+    return value.toDate();
+  }
+  if (value is DateTime) {
+    return value;
+  }
+  if (value is String) {
+    try {
+      return DateTime.parse(value);
+    } catch (_) {
+      return null;
+    }
+  }
+  return null;
+}
+
+/// Ventana de lectura para métricas admin sobre `createdAt` (una sola desigualdad en Firestore).
+/// Los pedidos pagados se filtran en cliente para no requerir índice compuesto `pagado` + `createdAt`.
+DateTime _adminPaidPedidosLowerBound() {
+  final now = DateTime.now();
+  return DateTime(now.year, now.month, now.day)
+      .subtract(const Duration(days: 14));
+}
+
+bool _isPedidoPagado(Map<String, dynamic> data) {
+  final v = data['pagado'];
+  return v == true || v == 'true' || v == 1;
+}
+
+/// Pedidos pagados recientes: query solo por `createdAt`, filtro `pagado` en memoria.
+final adminPaidPedidosDocsProvider =
+    StreamProvider<List<QueryDocumentSnapshot<Map<String, dynamic>>>>((ref) {
   final firestore = ref.watch(firestoreProvider);
+  final lower = _adminPaidPedidosLowerBound();
   return firestore
       .collection('pedido')
-      .where('pagado', isEqualTo: true)
+      .where(
+        'createdAt',
+        isGreaterThanOrEqualTo: Timestamp.fromDate(lower),
+      )
       .snapshots()
-      .map((snapshot) {
-    final now = DateTime.now();
-    final startDate = DateTime(now.year, now.month, now.day)
-        .subtract(const Duration(days: 6));
+      .map((snap) => snap.docs.where((d) => _isPedidoPagado(d.data())).toList());
+});
 
-    int totalVentas = 0;
-    for (final doc in snapshot.docs) {
-      final data = doc.data();
+/// Ventas totales de los últimos 7 días — derivado de [adminPaidPedidosDocsProvider].
+final totalVentasProvider = Provider<AsyncValue<int>>((ref) {
+  final snapAsync = ref.watch(adminPaidPedidosDocsProvider);
+  return snapAsync.when(
+    data: (paidDocs) {
+      final now = DateTime.now();
+      final startDate = DateTime(now.year, now.month, now.day)
+          .subtract(const Duration(days: 6));
 
-      final createdAt = _parseTimestamp(data['createdAt']) ??
-          _parseTimestamp(data['fechaCreacion']) ??
-          _parseTimestamp(data['fecha']);
+      var totalVentas = 0;
+      for (final doc in paidDocs) {
+        final data = doc.data();
 
-      if (createdAt == null) continue;
+        final createdAt = _parseTimestamp(data['createdAt']) ??
+            _parseTimestamp(data['fechaCreacion']) ??
+            _parseTimestamp(data['fecha']);
 
-      final dayKey = DateTime(createdAt.year, createdAt.month, createdAt.day);
-      if (dayKey.isBefore(startDate)) continue;
+        if (createdAt == null) continue;
 
-      final venta = data['total'];
-      if (venta is int) {
-        totalVentas += venta;
-      } else if (venta is double) {
-        totalVentas += venta.toInt();
+        final dayKey = DateTime(createdAt.year, createdAt.month, createdAt.day);
+        if (dayKey.isBefore(startDate)) continue;
+
+        final venta = data['total'];
+        if (venta is int) {
+          totalVentas += venta;
+        } else if (venta is double) {
+          totalVentas += venta.toInt();
+        }
       }
-    }
-    return totalVentas;
-  });
+      return AsyncValue.data(totalVentas);
+    },
+    loading: () => const AsyncValue.loading(),
+    error: (e, st) => AsyncValue.error(e, st),
+  );
 });
 
 // Provider para contar pedidos (órdenes)
@@ -127,334 +172,224 @@ class TopProductMetric {
   });
 }
 
-final weeklySalesProvider = StreamProvider<List<SalesPoint>>((ref) {
-  final firestore = ref.watch(firestoreProvider);
+final weeklySalesProvider = Provider<AsyncValue<List<SalesPoint>>>((ref) {
+  final snapAsync = ref.watch(adminPaidPedidosDocsProvider);
+  return snapAsync.when(
+    data: (paidDocs) {
+      final now = DateTime.now();
+      final startDate = DateTime(now.year, now.month, now.day)
+          .subtract(const Duration(days: 6));
 
-  return firestore
-      .collection('pedido')
-      .where('pagado', isEqualTo: true)
-      .snapshots()
-      .map((snapshot) {
-    final now = DateTime.now();
-    final startDate = DateTime(now.year, now.month, now.day)
-        .subtract(const Duration(days: 6));
+      final Map<DateTime, double> totalsByDay = {};
 
-    final Map<DateTime, double> totalsByDay = {};
+      for (final doc in paidDocs) {
+        final data = doc.data();
 
-    for (final doc in snapshot.docs) {
-      final data = doc.data();
+        final createdAt = _parseTimestamp(data['createdAt']) ??
+            _parseTimestamp(data['fechaCreacion']) ??
+            _parseTimestamp(data['fecha']);
 
-      final createdAt = _parseTimestamp(data['createdAt']) ??
-          _parseTimestamp(data['fechaCreacion']) ??
-          _parseTimestamp(data['fecha']);
+        if (createdAt == null) continue;
 
-      if (createdAt == null) continue;
+        final dayKey = DateTime(createdAt.year, createdAt.month, createdAt.day);
+        if (dayKey.isBefore(startDate)) continue;
 
-      final dayKey = DateTime(createdAt.year, createdAt.month, createdAt.day);
-      if (dayKey.isBefore(startDate)) continue;
-
-      final total = (data['total'] as num?)?.toDouble() ?? 0.0;
-      totalsByDay.update(dayKey, (value) => value + total,
-          ifAbsent: () => total);
-    }
-
-    final List<SalesPoint> points = [];
-    for (int i = 0; i < 7; i++) {
-      final day = startDate.add(Duration(days: i));
-      points.add(
-        SalesPoint(
-          date: day,
-          total: totalsByDay[day] ?? 0,
-        ),
-      );
-    }
-
-    return points;
-  });
-});
-
-final todaySalesProvider = StreamProvider<double>((ref) {
-  final firestore = ref.watch(firestoreProvider);
-
-  return firestore
-      .collection('pedido')
-      .where('pagado', isEqualTo: true)
-      .snapshots()
-      .map((snapshot) {
-    final today = DateTime.now();
-    final todayKey = DateTime(today.year, today.month, today.day);
-
-    double totalSales = 0;
-    for (final doc in snapshot.docs) {
-      final data = doc.data();
-
-      final createdAt = _parseTimestamp(data['createdAt']) ??
-          _parseTimestamp(data['fechaCreacion']) ??
-          _parseTimestamp(data['fecha']);
-
-      if (createdAt == null) continue;
-
-      final orderDay = DateTime(createdAt.year, createdAt.month, createdAt.day);
-      if (orderDay != todayKey) continue;
-
-      totalSales += (data['total'] as num?)?.toDouble() ?? 0;
-    }
-    return totalSales;
-  });
-});
-
-final completedTodayProvider = StreamProvider<int>((ref) {
-  final firestore = ref.watch(firestoreProvider);
-
-  return firestore.collection('pedido').snapshots().map((snapshot) {
-    final today = DateTime.now();
-    final todayKey = DateTime(today.year, today.month, today.day);
-
-    int completed = 0;
-    for (final doc in snapshot.docs) {
-      final data = doc.data();
-      final status = (data['status'] ?? '').toString().toLowerCase();
-
-      // Solo contar pedidos completados (terminado, entregado o pagado)
-      if (status != 'terminado' &&
-          status != 'entregado' &&
-          status != 'pagado') {
-        continue;
+        final total = (data['total'] as num?)?.toDouble() ?? 0.0;
+        totalsByDay.update(dayKey, (value) => value + total,
+            ifAbsent: () => total);
       }
 
-      final createdAt = _parseTimestamp(data['createdAt']) ??
-          _parseTimestamp(data['fechaCreacion']) ??
-          _parseTimestamp(data['fecha']);
+      final List<SalesPoint> points = [];
+      for (var i = 0; i < 7; i++) {
+        final day = startDate.add(Duration(days: i));
+        points.add(
+          SalesPoint(
+            date: day,
+            total: totalsByDay[day] ?? 0,
+          ),
+        );
+      }
 
-      if (createdAt == null) continue;
+      return AsyncValue.data(points);
+    },
+    loading: () => const AsyncValue.loading(),
+    error: (e, st) => AsyncValue.error(e, st),
+  );
+});
 
-      final orderDay = DateTime(createdAt.year, createdAt.month, createdAt.day);
-      if (orderDay == todayKey) {
+final todaySalesProvider = Provider<AsyncValue<double>>((ref) {
+  final snapAsync = ref.watch(adminPaidPedidosDocsProvider);
+  return snapAsync.when(
+    data: (paidDocs) {
+      final today = DateTime.now();
+      final todayKey = DateTime(today.year, today.month, today.day);
+
+      var totalSales = 0.0;
+      for (final doc in paidDocs) {
+        final data = doc.data();
+
+        final createdAt = _parseTimestamp(data['createdAt']) ??
+            _parseTimestamp(data['fechaCreacion']) ??
+            _parseTimestamp(data['fecha']);
+
+        if (createdAt == null) continue;
+
+        final orderDay =
+            DateTime(createdAt.year, createdAt.month, createdAt.day);
+        if (orderDay != todayKey) continue;
+
+        totalSales += (data['total'] as num?)?.toDouble() ?? 0;
+      }
+      return AsyncValue.data(totalSales);
+    },
+    loading: () => const AsyncValue.loading(),
+    error: (e, st) => AsyncValue.error(e, st),
+  );
+});
+
+/// Solo `createdAt >= inicio del día`; el techo del día se aplica en cliente (evita índices extra).
+final completedTodayPedidosDocsProvider =
+    StreamProvider<List<QueryDocumentSnapshot<Map<String, dynamic>>>>((ref) {
+  final firestore = ref.watch(firestoreProvider);
+  final today = DateTime.now();
+  final todayStart = DateTime(today.year, today.month, today.day);
+  return firestore
+      .collection('pedido')
+      .where(
+        'createdAt',
+        isGreaterThanOrEqualTo: Timestamp.fromDate(todayStart),
+      )
+      .snapshots()
+      .map((snap) {
+        final tomorrowStart = todayStart.add(const Duration(days: 1));
+        return snap.docs.where((d) {
+          final data = d.data();
+          final createdAt = _parseTimestamp(data['createdAt']) ??
+              _parseTimestamp(data['fechaCreacion']) ??
+              _parseTimestamp(data['fecha']);
+          if (createdAt == null) return false;
+          return createdAt.isBefore(tomorrowStart);
+        }).toList();
+      });
+});
+
+final completedTodayProvider = Provider<AsyncValue<int>>((ref) {
+  final snapAsync = ref.watch(completedTodayPedidosDocsProvider);
+  return snapAsync.when(
+    data: (docs) {
+      var completed = 0;
+      for (final doc in docs) {
+        final status = (doc.data()['status'] ?? '').toString().toLowerCase();
+        if (status != 'terminado' &&
+            status != 'entregado' &&
+            status != 'pagado') {
+          continue;
+        }
         completed++;
       }
-    }
-
-    return completed;
-  });
+      return AsyncValue.data(completed);
+    },
+    loading: () => const AsyncValue.loading(),
+    error: (e, st) => AsyncValue.error(e, st),
+  );
 });
 
-final averageTicketProvider = StreamProvider<double>((ref) {
-  final firestore = ref.watch(firestoreProvider);
+final averageTicketProvider = Provider<AsyncValue<double>>((ref) {
+  final snapAsync = ref.watch(adminPaidPedidosDocsProvider);
+  return snapAsync.when(
+    data: (paidDocs) {
+      final today = DateTime.now();
+      final todayKey = DateTime(today.year, today.month, today.day);
 
+      var totalSales = 0.0;
+      var count = 0;
+
+      for (final doc in paidDocs) {
+        final data = doc.data();
+
+        final createdAt = _parseTimestamp(data['createdAt']) ??
+            _parseTimestamp(data['fechaCreacion']) ??
+            _parseTimestamp(data['fecha']);
+
+        if (createdAt == null) continue;
+
+        final orderDay =
+            DateTime(createdAt.year, createdAt.month, createdAt.day);
+        if (orderDay != todayKey) continue;
+
+        totalSales += (data['total'] as num?)?.toDouble() ?? 0;
+        count++;
+      }
+
+      return AsyncValue.data(count == 0 ? 0.0 : totalSales / count);
+    },
+    loading: () => const AsyncValue.loading(),
+    error: (e, st) => AsyncValue.error(e, st),
+  );
+});
+
+final orderStatusRecentPedidosDocsProvider =
+    StreamProvider<List<QueryDocumentSnapshot<Map<String, dynamic>>>>((ref) {
+  final firestore = ref.watch(firestoreProvider);
+  final now = DateTime.now();
+  final startDate = DateTime(now.year, now.month, now.day)
+      .subtract(const Duration(days: 6));
   return firestore
       .collection('pedido')
-      .where('pagado', isEqualTo: true)
+      .where(
+        'createdAt',
+        isGreaterThanOrEqualTo: Timestamp.fromDate(startDate),
+      )
       .snapshots()
-      .map((snapshot) {
-    final today = DateTime.now();
-    final todayKey = DateTime(today.year, today.month, today.day);
-
-    double totalSales = 0;
-    int count = 0;
-
-    for (final doc in snapshot.docs) {
-      final data = doc.data();
-
-      final createdAt = _parseTimestamp(data['createdAt']) ??
-          _parseTimestamp(data['fechaCreacion']) ??
-          _parseTimestamp(data['fecha']);
-
-      if (createdAt == null) continue;
-
-      final orderDay = DateTime(createdAt.year, createdAt.month, createdAt.day);
-      if (orderDay != todayKey) continue;
-
-      totalSales += (data['total'] as num?)?.toDouble() ?? 0;
-      count++;
-    }
-
-    return count == 0 ? 0.0 : totalSales / count;
-  });
+      .map((snap) => snap.docs);
 });
 
 final orderStatusSummaryProvider =
-    StreamProvider<List<OrderStatusMetric>>((ref) {
-  final firestore = ref.watch(firestoreProvider);
+    Provider<AsyncValue<List<OrderStatusMetric>>>((ref) {
+  final snapAsync = ref.watch(orderStatusRecentPedidosDocsProvider);
+  return snapAsync.when(
+    data: (docs) {
+      final now = DateTime.now();
+      final startDate = DateTime(now.year, now.month, now.day)
+          .subtract(const Duration(days: 6));
 
-  return firestore.collection('pedido').snapshots().map((snapshot) {
-    final now = DateTime.now();
-    final startDate = DateTime(now.year, now.month, now.day)
-        .subtract(const Duration(days: 6));
+      final counts = <String, int>{
+        'pendiente': 0,
+        'preparando': 0,
+        'terminado': 0,
+        'cancelado': 0,
+      };
 
-    final Map<String, int> counts = {
-      'pendiente': 0,
-      'preparando': 0,
-      'terminado': 0,
-      'cancelado': 0,
-    };
+      for (final doc in docs) {
+        final data = doc.data();
 
-    for (final doc in snapshot.docs) {
-      final data = doc.data();
+        final createdAt = _parseTimestamp(data['createdAt']) ??
+            _parseTimestamp(data['fechaCreacion']) ??
+            _parseTimestamp(data['fecha']);
 
-      // Filtrar por últimos 7 días
-      final createdAt = _parseTimestamp(data['createdAt']) ??
-          _parseTimestamp(data['fechaCreacion']) ??
-          _parseTimestamp(data['fecha']);
+        if (createdAt == null) continue;
 
-      if (createdAt == null) continue;
+        final dayKey = DateTime(createdAt.year, createdAt.month, createdAt.day);
+        if (dayKey.isBefore(startDate)) continue;
 
-      final dayKey = DateTime(createdAt.year, createdAt.month, createdAt.day);
-      if (dayKey.isBefore(startDate)) continue;
-
-      final status =
-          (data['status'] ?? data['estado'] ?? '').toString().toLowerCase();
-      if (counts.containsKey(status)) {
-        counts[status] = counts[status]! + 1;
+        final status =
+            (data['status'] ?? data['estado'] ?? '').toString().toLowerCase();
+        if (counts.containsKey(status)) {
+          counts[status] = counts[status]! + 1;
+        }
       }
-    }
 
-    return counts.entries
-        .map(
-            (entry) => OrderStatusMetric(status: entry.key, count: entry.value))
-        .toList();
-  });
-});
-
-final topProductsProvider = StreamProvider<List<TopProductMetric>>((ref) {
-  final firestore = ref.watch(firestoreProvider);
-
-  const bebidasCategoryId = 'VMWrjjgBYcV8ZnkqeAWy';
-
-  final ordersStream = firestore
-      .collection('pedido')
-      .where('pagado', isEqualTo: true)
-      .snapshots();
-
-  final productsStream = firestore.collection('producto').snapshots();
-
-  final controller = StreamController<List<TopProductMetric>>();
-
-  QuerySnapshot<Map<String, dynamic>>? lastOrders;
-  QuerySnapshot<Map<String, dynamic>>? lastProducts;
-
-  void recompute() {
-    if (lastOrders == null || lastProducts == null) return;
-
-    final now = DateTime.now();
-    final startDate = DateTime(now.year, now.month, now.day)
-        .subtract(const Duration(days: 6));
-
-    // Map productoId -> categoryId
-    final productCategoryById = <String, String>{};
-    for (final doc in lastProducts!.docs) {
-      final data = doc.data();
-      final categoryId = (data['categoryId'] ??
-              data['categoriaId'] ??
-              data['category'] ??
-              data['categoria'] ??
-              '')
-          .toString();
-      productCategoryById[doc.id] = categoryId;
-    }
-
-    final Map<String, _ProductAccumulator> aggregated = {};
-
-    for (final doc in lastOrders!.docs) {
-      final data = doc.data();
-
-      final createdAt = _parseTimestamp(data['createdAt']) ??
-          _parseTimestamp(data['fechaCreacion']) ??
-          _parseTimestamp(data['fecha']);
-      if (createdAt == null) continue;
-
-      final dayKey = DateTime(createdAt.year, createdAt.month, createdAt.day);
-      if (dayKey.isBefore(startDate)) continue;
-
-      final items = data['items'] ?? data['productos'];
-      if (items is! List) continue;
-
-      for (final item in items) {
-        if (item is! Map<String, dynamic>) continue;
-
-        final productId =
-            (item['productId'] ?? item['id'] ?? item['productoId'] ?? '')
-                .toString();
-        final categoryId = productCategoryById[productId] ?? '';
-
-        // Excluir bebidas del ranking
-        if (categoryId == bebidasCategoryId) continue;
-
-        final name = (item['name'] ?? item['nombre'] ?? 'Producto').toString();
-        final quantity = (item['quantity'] ?? item['cantidad'] ?? 0) as num?;
-        final price = (item['price'] ?? item['precio'] ?? 0) as num?;
-
-        final safeQuantity = quantity?.toInt() ?? 0;
-        if (safeQuantity == 0) continue;
-
-        final safeTotal = (price?.toDouble() ?? 0) * safeQuantity;
-
-        // Clave por productId para evitar colisiones de nombres
-        final key = productId.isNotEmpty ? productId : name;
-
-        final accumulator = aggregated.putIfAbsent(
-          key,
-          () => _ProductAccumulator(name: name, category: categoryId),
-        );
-
-        accumulator.quantity += safeQuantity;
-        accumulator.total += safeTotal;
-      }
-    }
-
-    final products = aggregated.values
-        .map((value) => TopProductMetric(
-              name: value.name,
-              quantity: value.quantity,
-              total: value.total,
-              category: value.category,
-            ))
-        .toList();
-
-    products.sort((a, b) => b.quantity.compareTo(a.quantity));
-    controller.add(products.take(5).toList());
-  }
-
-  final ordersSub = ordersStream.listen(
-    (snap) {
-      lastOrders = snap;
-      recompute();
+      return AsyncValue.data(
+        counts.entries
+            .map((entry) =>
+                OrderStatusMetric(status: entry.key, count: entry.value))
+            .toList(),
+      );
     },
-    onError: controller.addError,
+    loading: () => const AsyncValue.loading(),
+    error: (e, st) => AsyncValue.error(e, st),
   );
-
-  final productsSub = productsStream.listen(
-    (snap) {
-      lastProducts = snap;
-      recompute();
-    },
-    onError: controller.addError,
-  );
-
-  ref.onDispose(() {
-    ordersSub.cancel();
-    productsSub.cancel();
-    controller.close();
-  });
-
-  return controller.stream;
 });
-
-DateTime? _parseTimestamp(dynamic value) {
-  if (value is Timestamp) {
-    return value.toDate();
-  }
-  if (value is DateTime) {
-    return value;
-  }
-  if (value is String) {
-    try {
-      return DateTime.parse(value);
-    } catch (_) {
-      return null;
-    }
-  }
-  return null;
-}
 
 class _ProductAccumulator {
   final String name;
@@ -720,6 +655,100 @@ final productsProvider = StreamProvider<List<ProductModel>>((ref) {
       return ProductModel.fromMap(doc.data(), doc.id);
     }).toList();
   });
+});
+
+List<TopProductMetric> _computeTopProductsFromOrdersAndProducts(
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> paidOrderDocs,
+  List<ProductModel> products,
+) {
+  const bebidasCategoryId = 'VMWrjjgBYcV8ZnkqeAWy';
+  final clock = DateTime.now();
+  final startDate =
+      DateTime(clock.year, clock.month, clock.day).subtract(const Duration(days: 6));
+
+  final productCategoryById = <String, String>{};
+  for (final p in products) {
+    productCategoryById[p.id] = p.category;
+  }
+
+  final aggregated = <String, _ProductAccumulator>{};
+
+  for (final doc in paidOrderDocs) {
+    final data = doc.data();
+
+    final createdAt = _parseTimestamp(data['createdAt']) ??
+        _parseTimestamp(data['fechaCreacion']) ??
+        _parseTimestamp(data['fecha']);
+    if (createdAt == null) continue;
+
+    final dayKey = DateTime(createdAt.year, createdAt.month, createdAt.day);
+    if (dayKey.isBefore(startDate)) continue;
+
+    final items = data['items'] ?? data['productos'];
+    if (items is! List) continue;
+
+    for (final item in items) {
+      if (item is! Map<String, dynamic>) continue;
+
+      final productId =
+          (item['productId'] ?? item['id'] ?? item['productoId'] ?? '')
+              .toString();
+      final categoryId = productCategoryById[productId] ?? '';
+
+      if (categoryId == bebidasCategoryId) continue;
+
+      final name = (item['name'] ?? item['nombre'] ?? 'Producto').toString();
+      final quantity = (item['quantity'] ?? item['cantidad'] ?? 0) as num?;
+      final price = (item['price'] ?? item['precio'] ?? 0) as num?;
+
+      final safeQuantity = quantity?.toInt() ?? 0;
+      if (safeQuantity == 0) continue;
+
+      final safeTotal = (price?.toDouble() ?? 0) * safeQuantity;
+
+      final key = productId.isNotEmpty ? productId : name;
+
+      final accumulator = aggregated.putIfAbsent(
+        key,
+        () => _ProductAccumulator(name: name, category: categoryId),
+      );
+
+      accumulator.quantity += safeQuantity;
+      accumulator.total += safeTotal;
+    }
+  }
+
+  final result = aggregated.values
+      .map((value) => TopProductMetric(
+            name: value.name,
+            quantity: value.quantity,
+            total: value.total,
+            category: value.category,
+          ))
+      .toList();
+
+  result.sort((a, b) => b.quantity.compareTo(a.quantity));
+  return result.take(5).toList();
+}
+
+final topProductsProvider =
+    Provider<AsyncValue<List<TopProductMetric>>>((ref) {
+  final ordersAsync = ref.watch(adminPaidPedidosDocsProvider);
+  final productsAsync = ref.watch(productsProvider);
+
+  return ordersAsync.when(
+    loading: () => const AsyncValue.loading(),
+    error: (e, st) => AsyncValue.error(e, st),
+    data: (paidOrderDocs) {
+      return productsAsync.when(
+        loading: () => const AsyncValue.loading(),
+        error: (e, st) => AsyncValue.error(e, st),
+        data: (products) => AsyncValue.data(
+              _computeTopProductsFromOrdersAndProducts(paidOrderDocs, products),
+            ),
+      );
+    },
+  );
 });
 
 final productsProviderCategory =

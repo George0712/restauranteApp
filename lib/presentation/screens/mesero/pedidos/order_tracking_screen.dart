@@ -22,6 +22,7 @@ final pedidosPriorityProvider = StateProvider<Map<String, String>>((ref) => {});
 class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
+  late final ProviderSubscription<AsyncValue<List<Pedido>>> _pedidosSubscription;
 
   String _statusFilter = 'all';
   String _modeFilter = 'all';
@@ -40,10 +41,22 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
   void initState() {
     super.initState();
     _selectedDay = _normalizeDate(DateTime.now());
+    _pedidosSubscription =
+        ref.listenManual<AsyncValue<List<Pedido>>>(pedidosStreamProvider,
+            (previous, next) {
+      next.whenData((pedidos) {
+        if (previous?.valueOrNull != pedidos) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _loadPriorities(pedidos);
+          });
+        }
+      });
+    });
   }
 
   @override
   void dispose() {
+    _pedidosSubscription.close();
     _scrollController.dispose();
     _searchController.dispose();
     super.dispose();
@@ -54,20 +67,6 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
     final pedidosAsync = ref.watch(pedidosStreamProvider);
     final size = MediaQuery.of(context).size;
     final isTablet = size.width > 900;
-    
-    // Cargar prioridades cuando cambien los pedidos (solo cuando hay datos nuevos)
-    ref.listen<AsyncValue<List<Pedido>>>(pedidosStreamProvider, (previous, next) {
-      next.whenData((pedidos) {
-        // Solo cargar si los pedidos realmente cambiaron
-        if (previous?.valueOrNull != pedidos) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) {
-              _loadPriorities(pedidos);
-            }
-          });
-        }
-      });
-    });
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,

@@ -8,7 +8,7 @@ Widget buildNeonStatCard(
   WidgetRef ref,
   String title,
   String subtitle,
-  StreamProvider<int> provider,
+  ProviderListenable<AsyncValue<int>> provider,
   Color color,
   IconData icon,
   {bool isCurrency = false}

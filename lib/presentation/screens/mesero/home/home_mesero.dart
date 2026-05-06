@@ -332,7 +332,7 @@ class _HomeMeseroScreenState extends ConsumerState<HomeMeseroScreen> {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          turnoActivo ? 'Turno activo' : 'Turno inactivo',
+                          turnoActivo ? 'Turno Activo' : 'Turno Inactivo',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 13,
