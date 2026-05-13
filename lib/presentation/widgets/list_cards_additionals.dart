@@ -116,7 +116,7 @@ class _ListCardsAdditionalsState extends ConsumerState<ListCardsAdditionals> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                '\$${additional.price.toStringAsFixed(0).replaceAllMapped(
+                                '\$${additional.price.value.toStringAsFixed(0).replaceAllMapped(
 RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
                                       (Match m) => '${m[1]}.',
                                     )}',
@@ -257,7 +257,7 @@ class _AdditionalOptionsSheetState
                       Row(
                         children: [
                           Text(
-                            '\$${widget.additional.price.toStringAsFixed(0).replaceAllMapped(
+                            '\$${widget.additional.price.value.toStringAsFixed(0).replaceAllMapped(
                                   RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
                                   (Match m) => '${m[1]}.',
                                 )}',

@@ -216,7 +216,7 @@ class ProductDetailScreen extends ConsumerWidget {
                                   ],
                                 ),
                                 child: Text(
-                                  '\$${producto.price.toStringAsFixed(0).replaceAllMapped(
+                                  '\$${producto.price.value.toStringAsFixed(0).replaceAllMapped(
                                         RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
                                         (Match m) => '${m[1]}.',
                                       )}',

@@ -71,4 +71,20 @@ class UserModel {
       foto: foto ?? this.foto,
     );
   }
+
+  /// Valor para el campo [meseroNombre] en pedidos: si es admin se usa [username]
+  /// (nombre/apellidos suelen ir vacíos) para poder validar quién creó el pedido.
+  String meseroNombreParaPedido() {
+    final nombreCompleto = '$nombre $apellidos'.trim();
+    if (rol.toLowerCase() == 'admin') {
+      final u = username.trim();
+      if (u.isNotEmpty) return u;
+      if (nombreCompleto.isNotEmpty) return nombreCompleto;
+      return 'Admin';
+    }
+    if (nombreCompleto.isNotEmpty) return nombreCompleto;
+    final u = username.trim();
+    if (u.isNotEmpty) return u;
+    return 'Mesero';
+  }
 }

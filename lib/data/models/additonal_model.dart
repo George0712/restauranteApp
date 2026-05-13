@@ -1,7 +1,10 @@
+﻿import 'package:restaurante_app/core/value_objects/value_objects.dart';
+export 'package:restaurante_app/core/value_objects/value_objects.dart';
+
 class AdditionalModel {
   final String id;
   final String name;
-  final double price;
+  final MoneyAmount price;
   final bool disponible;
 
   AdditionalModel({
@@ -16,7 +19,7 @@ class AdditionalModel {
     return {
       'id': id,
       'name': name,
-      'price': price,
+      'price': price.value,
       'disponible': disponible,
     };
   }
@@ -26,7 +29,7 @@ class AdditionalModel {
     return AdditionalModel(
       id: id,
       name: map['name'] ?? '',
-      price: (map['price'] ?? 0).toDouble(),
+      price: MoneyAmount((map['price'] ?? 0).toDouble()),
       disponible: map['disponible'] ?? true,
     );
   }
@@ -35,7 +38,7 @@ class AdditionalModel {
   AdditionalModel copyWith({
     String? id,
     String? name,
-    double? price,
+    MoneyAmount? price,
     bool? disponible,
   }) {
     return AdditionalModel(

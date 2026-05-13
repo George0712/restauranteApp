@@ -21,6 +21,7 @@ import 'package:restaurante_app/data/models/user_model.dart';
 import 'package:restaurante_app/presentation/controllers/admin/admin_dashbord_controller.dart';
 import 'package:restaurante_app/presentation/controllers/admin/user_controller.dart';
 import 'package:restaurante_app/presentation/controllers/admin/mesa_controller.dart';
+import 'package:restaurante_app/presentation/providers/login/auth_service.dart';
 
 //Providers Admin
 final adminControllerProvider =
@@ -30,9 +31,6 @@ final adminControllerProvider =
   return controller;
 });
 
-final firestoreProvider = Provider<FirebaseFirestore>((ref) {
-  return FirebaseFirestore.instance;
-});
 
 DateTime? _parseTimestamp(dynamic value) {
   if (value is Timestamp) {
@@ -64,8 +62,7 @@ bool _isPedidoPagado(Map<String, dynamic> data) {
   return v == true || v == 'true' || v == 1;
 }
 
-/// Pedidos pagados recientes: query solo por `createdAt`, filtro `pagado` en memoria.
-final adminPaidPedidosDocsProvider =
+final adminRecentPedidosDocsProvider =
     StreamProvider<List<QueryDocumentSnapshot<Map<String, dynamic>>>>((ref) {
   final firestore = ref.watch(firestoreProvider);
   final lower = _adminPaidPedidosLowerBound();
@@ -76,7 +73,14 @@ final adminPaidPedidosDocsProvider =
         isGreaterThanOrEqualTo: Timestamp.fromDate(lower),
       )
       .snapshots()
-      .map((snap) => snap.docs.where((d) => _isPedidoPagado(d.data())).toList());
+      .map((snap) => snap.docs);
+});
+
+/// Pedidos pagados recientes: derivados del stream base (últimos 14 días), filtro `pagado` en memoria.
+final adminPaidPedidosDocsProvider =
+    Provider<AsyncValue<List<QueryDocumentSnapshot<Map<String, dynamic>>>>>((ref) {
+  final recentAsync = ref.watch(adminRecentPedidosDocsProvider);
+  return recentAsync.whenData((docs) => docs.where((d) => _isPedidoPagado(d.data())).toList());
 });
 
 /// Ventas totales de los últimos 7 días — derivado de [adminPaidPedidosDocsProvider].
@@ -247,30 +251,23 @@ final todaySalesProvider = Provider<AsyncValue<double>>((ref) {
   );
 });
 
-/// Solo `createdAt >= inicio del día`; el techo del día se aplica en cliente (evita índices extra).
+/// Solo `createdAt >= inicio del día`; se deriva del stream base para evitar múltiples listeners
 final completedTodayPedidosDocsProvider =
-    StreamProvider<List<QueryDocumentSnapshot<Map<String, dynamic>>>>((ref) {
-  final firestore = ref.watch(firestoreProvider);
-  final today = DateTime.now();
-  final todayStart = DateTime(today.year, today.month, today.day);
-  return firestore
-      .collection('pedido')
-      .where(
-        'createdAt',
-        isGreaterThanOrEqualTo: Timestamp.fromDate(todayStart),
-      )
-      .snapshots()
-      .map((snap) {
-        final tomorrowStart = todayStart.add(const Duration(days: 1));
-        return snap.docs.where((d) {
-          final data = d.data();
-          final createdAt = _parseTimestamp(data['createdAt']) ??
-              _parseTimestamp(data['fechaCreacion']) ??
-              _parseTimestamp(data['fecha']);
-          if (createdAt == null) return false;
-          return createdAt.isBefore(tomorrowStart);
-        }).toList();
-      });
+    Provider<AsyncValue<List<QueryDocumentSnapshot<Map<String, dynamic>>>>>((ref) {
+  final recentAsync = ref.watch(adminRecentPedidosDocsProvider);
+  return recentAsync.whenData((docs) {
+    final today = DateTime.now();
+    final todayStart = DateTime(today.year, today.month, today.day);
+    final tomorrowStart = todayStart.add(const Duration(days: 1));
+    return docs.where((d) {
+      final data = d.data();
+      final createdAt = _parseTimestamp(data['createdAt']) ??
+          _parseTimestamp(data['fechaCreacion']) ??
+          _parseTimestamp(data['fecha']);
+      if (createdAt == null) return false;
+      return createdAt.compareTo(todayStart) >= 0 && createdAt.isBefore(tomorrowStart);
+    }).toList();
+  });
 });
 
 final completedTodayProvider = Provider<AsyncValue<int>>((ref) {
@@ -329,19 +326,21 @@ final averageTicketProvider = Provider<AsyncValue<double>>((ref) {
 });
 
 final orderStatusRecentPedidosDocsProvider =
-    StreamProvider<List<QueryDocumentSnapshot<Map<String, dynamic>>>>((ref) {
-  final firestore = ref.watch(firestoreProvider);
-  final now = DateTime.now();
-  final startDate = DateTime(now.year, now.month, now.day)
-      .subtract(const Duration(days: 6));
-  return firestore
-      .collection('pedido')
-      .where(
-        'createdAt',
-        isGreaterThanOrEqualTo: Timestamp.fromDate(startDate),
-      )
-      .snapshots()
-      .map((snap) => snap.docs);
+    Provider<AsyncValue<List<QueryDocumentSnapshot<Map<String, dynamic>>>>>((ref) {
+  final recentAsync = ref.watch(adminRecentPedidosDocsProvider);
+  return recentAsync.whenData((docs) {
+    final now = DateTime.now();
+    final startDate = DateTime(now.year, now.month, now.day)
+        .subtract(const Duration(days: 6));
+    return docs.where((d) {
+      final data = d.data();
+      final createdAt = _parseTimestamp(data['createdAt']) ??
+          _parseTimestamp(data['fechaCreacion']) ??
+          _parseTimestamp(data['fecha']);
+      if (createdAt == null) return false;
+      return createdAt.compareTo(startDate) >= 0;
+    }).toList();
+  });
 });
 
 final orderStatusSummaryProvider =
@@ -815,14 +814,6 @@ final additionalProvider = StreamProvider<List<AdditionalModel>>((ref) {
   });
 });
 
-final additionalsProvider = StreamProvider<List<AdditionalModel>>((ref) {
-  final firestore = ref.watch(firestoreProvider);
-  return firestore.collection('adicional').snapshots().map((snapshot) {
-    return snapshot.docs
-        .map((doc) => AdditionalModel.fromMap(doc.data(), doc.id))
-        .toList();
-  });
-});
 
 //Providers Combos
 final registerComboControllerProvider =
@@ -869,7 +860,7 @@ final combosProvider = StreamProvider<List<ComboModel>>((ref) {
       return ComboModel(
         id: doc.id,
         name: data['name'] as String,
-        price: (data['price'] as num).toDouble(),
+        price: MoneyAmount((data['price'] as num).toDouble()),
         photo: data['photo'] as String?,
         timePreparation: data['timePreparation'] as int? ?? 0,
         products: products,
@@ -901,7 +892,7 @@ final comboByIdProvider =
       return ComboModel(
         id: snapshot.id,
         name: data['name'] as String,
-        price: (data['price'] as num).toDouble(),
+        price: MoneyAmount((data['price'] as num).toDouble()),
         photo: data['photo'] as String?,
         timePreparation: data['timePreparation'] as int? ?? 0,
         products: products,
@@ -935,34 +926,16 @@ final mesasProvider = StreamProvider<List<MesaModel>>((ref) {
   });
 });
 
-final mesasDisponiblesProvider = StreamProvider<List<MesaModel>>((ref) {
-  final firestore = ref.watch(firestoreProvider);
-  return firestore
-      .collection('mesa')
-      .where('estado', isEqualTo: 'disponible')
-      .snapshots()
-      .map((snapshot) {
-    final mesas = snapshot.docs.map((doc) {
-      return MesaModel.fromMap(doc.data(), doc.id);
-    }).toList();
-    // Ordenar las mesas por ID numérico ascendente
-    mesas.sort((a, b) => a.id.compareTo(b.id));
-    return mesas;
+final mesasDisponiblesProvider = Provider<AsyncValue<List<MesaModel>>>((ref) {
+  final mesasAsync = ref.watch(mesasProvider);
+  return mesasAsync.whenData((mesas) {
+    return mesas.where((m) => m.estado == 'disponible').toList();
   });
 });
 
-final mesasOcupadasProvider = StreamProvider<List<MesaModel>>((ref) {
-  final firestore = ref.watch(firestoreProvider);
-  return firestore
-      .collection('mesa')
-      .where('estado', isEqualTo: 'ocupada')
-      .snapshots()
-      .map((snapshot) {
-    final mesas = snapshot.docs.map((doc) {
-      return MesaModel.fromMap(doc.data(), doc.id);
-    }).toList();
-    // Ordenar las mesas por ID numérico ascendente
-    mesas.sort((a, b) => a.id.compareTo(b.id));
-    return mesas;
+final mesasOcupadasProvider = Provider<AsyncValue<List<MesaModel>>>((ref) {
+  final mesasAsync = ref.watch(mesasProvider);
+  return mesasAsync.whenData((mesas) {
+    return mesas.where((m) => m.estado == 'ocupada').toList();
   });
 });

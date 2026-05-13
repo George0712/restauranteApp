@@ -16,10 +16,10 @@ class CarritoItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final modsPrecio = item.adicionales?.fold<double>(
           0,
-          (sum, adicional) => sum + adicional.price,
+          (sum, adicional) => sum + adicional.price.value,
         ) ??
         0;
-    final totalItem = (item.precioUnitario + modsPrecio) * item.cantidad;
+    final totalItem = (item.precioUnitario.value + modsPrecio) * item.cantidad;
 
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 8),

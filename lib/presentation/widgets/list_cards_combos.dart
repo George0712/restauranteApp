@@ -209,7 +209,7 @@ class ListCardsCombos extends ConsumerWidget {
                                             ],
                                           ),
                                           child: Text(
-                                            '\$${combo.price.toStringAsFixed(0).replaceAllMapped(
+                                            '\$${combo.price.value.toStringAsFixed(0).replaceAllMapped(
                                                   RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
                                                   (Match m) => '${m[1]}.',
                                                 )}',
@@ -445,7 +445,7 @@ class _ComboOptionsBottomSheetState
                         Row(
                           children: [
                             Text(
-                              '\$${widget.combo.price.toStringAsFixed(0).replaceAllMapped(
+                              '\$${widget.combo.price.value.toStringAsFixed(0).replaceAllMapped(
                                     RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
                                     (Match m) => '${m[1]}.',
                                   )}',

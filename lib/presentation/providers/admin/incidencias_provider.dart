@@ -7,6 +7,7 @@ final incidenciasStreamProvider = StreamProvider<List<Incidencia>>((ref) {
   return FirebaseFirestore.instance
       .collection('incidencia')
       .orderBy('createdAt', descending: true)
+      .limit(100)
       .snapshots()
       .map((snapshot) {
     return snapshot.docs.map((doc) {

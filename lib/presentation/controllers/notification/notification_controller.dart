@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:restaurante_app/core/helpers/mesero_pedido_route.dart';
@@ -11,6 +12,14 @@ import 'package:restaurante_app/presentation/providers/cocina/cocina_provider.da
 const int _maxNotificationsPerRole = 40;
 const Duration _delayCheckInterval = Duration(minutes: 1);
 const Duration _soundThrottle = Duration(seconds: 4);
+
+bool _waiterNotificationAppliesToCurrentUser(Pedido pedido) {
+  final uid = FirebaseAuth.instance.currentUser?.uid;
+  if (uid == null) return false;
+  final owner = pedido.meseroId;
+  if (owner == null || owner.isEmpty) return false;
+  return owner == uid;
+}
 
 class NotificationController extends StateNotifier<NotificationState> {
   NotificationController(this._ref) : super(NotificationState.initial()) {
@@ -65,12 +74,12 @@ class NotificationController extends StateNotifier<NotificationState> {
       ..addEntries(
         pedidos.map(
           (pedido) => MapEntry(
-            pedido.id,
+            pedido.id.value,
             _OrderSnapshot(
               status: pedido.status,
               createdAt: pedido.createdAt,
               updatedAt: pedido.updatedAt,
-              total: pedido.total,
+              total: pedido.total.value,
               mesaNombre: pedido.mesaNombre,
               meseroNombre: pedido.meseroNombre,
             ),
@@ -86,7 +95,7 @@ class NotificationController extends StateNotifier<NotificationState> {
     final newNotifications = <AppNotification>[];
 
     for (final pedido in pedidos) {
-      final previousSnapshot = previous[pedido.id];
+      final previousSnapshot = previous[pedido.id.value];
       if (previousSnapshot == null) {
         newNotifications.addAll(_notificationsForNewOrder(pedido));
         continue;
@@ -109,14 +118,14 @@ class NotificationController extends StateNotifier<NotificationState> {
   }
 
   List<AppNotification> _notificationsForNewOrder(Pedido pedido) {
-    final friendlyId = _friendlyId(pedido.id);
+    final friendlyId = _friendlyId(pedido.id.value);
     final mesa = _mesaLabel(pedido);
     final createdAt = pedido.createdAt ?? DateTime.now();
     final timestamp = createdAt.millisecondsSinceEpoch;
 
     return <AppNotification>[
       _buildNotification(
-        id: 'kitchen-${pedido.id}-created-$timestamp',
+        id: 'kitchen-${pedido.id.value}-created-$timestamp',
         role: NotificationRole.kitchen,
         title: 'Nuevo pedido recibido',
         message: 'El pedido #$friendlyId $mesa espera confirmacion en cocina.',
@@ -125,7 +134,7 @@ class NotificationController extends StateNotifier<NotificationState> {
         navigationRoute: '/cocinero/home',
       ),
       _buildNotification(
-        id: 'admin-${pedido.id}-created-$timestamp',
+        id: 'admin-${pedido.id.value}-created-$timestamp',
         role: NotificationRole.admin,
         title: 'Se registro un nuevo pedido',
         message:
@@ -140,7 +149,7 @@ class NotificationController extends StateNotifier<NotificationState> {
     Pedido pedido,
     String previousStatus,
   ) {
-    final friendlyId = _friendlyId(pedido.id);
+    final friendlyId = _friendlyId(pedido.id.value);
     final mesa = _mesaLabel(pedido);
     final now = pedido.updatedAt ?? DateTime.now();
     final notifications = <AppNotification>[];
@@ -149,7 +158,7 @@ class NotificationController extends StateNotifier<NotificationState> {
       case 'preparando':
         notifications.add(
           _buildNotification(
-            id: 'kitchen-${pedido.id}-preparing',
+            id: 'kitchen-${pedido.id.value}-preparing',
             role: NotificationRole.kitchen,
             title: 'Pedido #$friendlyId en preparacion',
             message:
@@ -160,42 +169,50 @@ class NotificationController extends StateNotifier<NotificationState> {
         );
         break;
       case 'terminado':
-        notifications.addAll(<AppNotification>[
+        if (_waiterNotificationAppliesToCurrentUser(pedido)) {
+          notifications.add(
+            _buildNotification(
+              id: 'waiter-${pedido.id.value}-ready',
+              role: NotificationRole.waiter,
+              title: 'Pedido listo para entrega',
+              message:
+                  'El pedido #$friendlyId $mesa esta terminado y espera ser entregado.',
+              severity: NotificationSeverity.critical,
+              timestamp: now,
+              navigationRoute: meseroPedidoDetailLocation(pedido),
+              actionLabel: 'Ver pedido',
+            ),
+          );
+        }
+        notifications.add(
           _buildNotification(
-            id: 'waiter-${pedido.id}-ready',
-            role: NotificationRole.waiter,
-            title: 'Pedido listo para entrega',
-            message:
-                'El pedido #$friendlyId $mesa esta terminado y espera ser entregado.',
-            severity: NotificationSeverity.critical,
-            timestamp: now,
-            navigationRoute: meseroPedidoDetailLocation(pedido),
-            actionLabel: 'Ver pedido',
-          ),
-          _buildNotification(
-            id: 'admin-${pedido.id}-ready',
+            id: 'admin-${pedido.id.value}-ready',
             role: NotificationRole.admin,
             title: 'Pedido finalizado en cocina',
             message: 'El pedido #$friendlyId $mesa paso a estado terminado.',
             severity: NotificationSeverity.success,
             timestamp: now,
           ),
-        ]);
+        );
         break;
       case 'cancelado':
-        notifications.addAll(<AppNotification>[
+        if (_waiterNotificationAppliesToCurrentUser(pedido)) {
+          notifications.add(
+            _buildNotification(
+              id: 'waiter-${pedido.id.value}-cancelled',
+              role: NotificationRole.waiter,
+              title: 'Pedido cancelado',
+              message:
+                  'El pedido #$friendlyId $mesa fue cancelado. Revisar con el cliente.',
+              severity: NotificationSeverity.warning,
+              timestamp: now,
+              navigationRoute: meseroPedidoDetailLocation(pedido),
+            ),
+          );
+        }
+        notifications.add(
           _buildNotification(
-            id: 'waiter-${pedido.id}-cancelled',
-            role: NotificationRole.waiter,
-            title: 'Pedido cancelado',
-            message:
-                'El pedido #$friendlyId $mesa fue cancelado. Revisar con el cliente.',
-            severity: NotificationSeverity.warning,
-            timestamp: now,
-            navigationRoute: meseroPedidoDetailLocation(pedido),
-          ),
-          _buildNotification(
-            id: 'admin-${pedido.id}-cancelled',
+            id: 'admin-${pedido.id.value}-cancelled',
             role: NotificationRole.admin,
             title: 'Cancelacion registrada',
             message:
@@ -203,17 +220,17 @@ class NotificationController extends StateNotifier<NotificationState> {
             severity: NotificationSeverity.warning,
             timestamp: now,
           ),
-        ]);
+        );
         break;
       case 'entregado':
       case 'pagado':
         notifications.add(
           _buildNotification(
-            id: 'admin-${pedido.id}-delivered',
+            id: 'admin-${pedido.id.value}-delivered',
             role: NotificationRole.admin,
             title: 'Pedido entregado',
             message:
-                'El pedido #$friendlyId fue entregado y registra un pago de \$${pedido.total.toStringAsFixed(0)}.',
+                'El pedido #$friendlyId fue entregado y registra un pago de \$${pedido.total.value.toStringAsFixed(0)}.',
             severity: NotificationSeverity.success,
             timestamp: now,
           ),
@@ -222,7 +239,7 @@ class NotificationController extends StateNotifier<NotificationState> {
       default:
         notifications.add(
           _buildNotification(
-            id: 'admin-${pedido.id}-${pedido.status}',
+            id: 'admin-${pedido.id.value}-${pedido.status}',
             role: NotificationRole.admin,
             title: 'Estado actualizado',
             message:
@@ -250,13 +267,13 @@ class NotificationController extends StateNotifier<NotificationState> {
 
       if (pedido.status == 'pendiente' && elapsed >= 10) {
         _emitOnce(
-          key: 'kitchen-${pedido.id}-delay10',
+          key: 'kitchen-${pedido.id.value}-delay10',
           notification: _buildNotification(
-            id: 'kitchen-${pedido.id}-delay10',
+            id: 'kitchen-${pedido.id.value}-delay10',
             role: NotificationRole.kitchen,
             title: 'Pedido pendiente hace $elapsed min',
             message:
-                'El pedido #${_friendlyId(pedido.id)} lleva $elapsed minutos pendiente. Priorizar su preparacion.',
+                'El pedido #${_friendlyId(pedido.id.value)} lleva $elapsed minutos pendiente. Priorizar su preparacion.',
             severity: NotificationSeverity.warning,
             timestamp: now,
             navigationRoute: '/cocinero/home',
@@ -264,15 +281,17 @@ class NotificationController extends StateNotifier<NotificationState> {
         );
       }
 
-      if (pedido.status == 'preparando' && elapsed >= 15) {
+      if (pedido.status == 'preparando' &&
+          elapsed >= 15 &&
+          _waiterNotificationAppliesToCurrentUser(pedido)) {
         _emitOnce(
-          key: 'waiter-${pedido.id}-delay15',
+          key: 'waiter-${pedido.id.value}-delay15',
           notification: _buildNotification(
-            id: 'waiter-${pedido.id}-delay15',
+            id: 'waiter-${pedido.id.value}-delay15',
             role: NotificationRole.waiter,
             title: 'Revisar pedido en cocina',
             message:
-                'El pedido #${_friendlyId(pedido.id)} lleva $elapsed minutos en preparacion. Coordinar con cocina.',
+                'El pedido #${_friendlyId(pedido.id.value)} lleva $elapsed minutos en preparacion. Coordinar con cocina.',
             severity: NotificationSeverity.warning,
             timestamp: now,
             navigationRoute: meseroPedidoDetailLocation(pedido),

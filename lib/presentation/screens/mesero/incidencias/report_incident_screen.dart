@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:go_router/go_router.dart';
 import 'package:restaurante_app/data/models/incidencia_model.dart';
+import 'package:restaurante_app/data/models/user_model.dart';
 
 class ReportIncidentScreen extends StatefulWidget {
   const ReportIncidentScreen({super.key});
@@ -71,16 +72,18 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
         ),
         body: Stack(
           children: [
-            Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    Color(0xFF0F0F23),
-                    Color(0xFF1A1A2E),
-                    Color(0xFF16213E),
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+            Positioned.fill(
+              child: Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Color(0xFF0F0F23),
+                      Color(0xFF1A1A2E),
+                      Color(0xFF16213E),
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
                 ),
               ),
             ),
@@ -159,9 +162,13 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        Wrap(
-          spacing: 10,
-          runSpacing: 12,
+        GridView.count(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisCount: isTablet ? 4 : 2,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: isTablet ? 1.4 : 1.6,
           children: [
             _buildTipoCard(
               tipo: 'cocina',
@@ -205,7 +212,6 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
       onTap: () => setState(() => _tipoSeleccionado = tipo),
       borderRadius: BorderRadius.circular(16),
       child: Container(
-        width: 180,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
@@ -228,23 +234,26 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
                 ]
               : null,
         ),
-        child: Column(
-          children: [
-            Icon(
-              icon,
-              color: isSelected ? color : Colors.white.withValues(alpha: 0.7),
-              size: 32,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              label,
-              style: TextStyle(
-                color: isSelected ? Colors.white : Colors.white.withValues(alpha: 0.8),
-                fontSize: 14,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+        child: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                color: isSelected ? color : Colors.white.withValues(alpha: 0.7),
+                size: 32,
               ),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Text(
+                label,
+                style: TextStyle(
+                  color: isSelected ? Colors.white : Colors.white.withValues(alpha: 0.8),
+                  fontSize: 14,
+                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -551,11 +560,11 @@ class _ReportIncidentScreenState extends State<ReportIncidentScreen> {
           .get();
 
       final userData = userDoc.data();
-      final nombre = userData?['nombre'] ?? '';
-      final apellidos = userData?['apellidos'] ?? '';
-      final meseroNombre = (nombre.isNotEmpty || apellidos.isNotEmpty)
-          ? '${nombre.trim()} ${apellidos.trim()}'.trim()
-          : 'Usuario desconocido';
+      if (userData == null) {
+        throw Exception('Usuario no encontrado en Firestore');
+      }
+      final actor = UserModel.fromMap(userData, user.uid);
+      final meseroNombre = actor.meseroNombreParaPedido();
 
       // Crear la incidencia
       final incidencia = Incidencia(

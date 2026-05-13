@@ -1,11 +1,11 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:restaurante_app/core/helpers/snackbar_helper.dart';
 import 'package:restaurante_app/data/models/pedido.dart';
-import 'package:restaurante_app/presentation/providers/cocina/cocina_provider.dart';
+import 'package:restaurante_app/presentation/providers/mesero/pedidos_provider.dart';
 import 'package:restaurante_app/presentation/providers/mesero/mesas_provider.dart';
 import 'package:restaurante_app/presentation/widgets/payment_bottom_sheet.dart';
 import 'package:restaurante_app/presentation/widgets/search_text.dart';
@@ -51,7 +51,7 @@ class _TableCheckoutScreenState extends ConsumerState<TableCheckoutScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final pedidosAsync = ref.watch(pedidosStreamProvider);
+    final pedidosAsync = ref.watch(meseroPedidosStreamProvider);
     final size = MediaQuery.of(context).size;
     final isTablet = size.width > 900;
 
@@ -80,16 +80,18 @@ class _TableCheckoutScreenState extends ConsumerState<TableCheckoutScreen> {
             ),
             body: Stack(
               children: [
-                Container(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        Color(0xFF0F0F23),
-                        Color(0xFF1A1A2E),
-                        Color(0xFF16213E),
-                      ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
+                Positioned.fill(
+                  child: Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          Color(0xFF0F0F23),
+                          Color(0xFF1A1A2E),
+                          Color(0xFF16213E),
+                        ],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
                     ),
                   ),
                 ),
@@ -135,7 +137,7 @@ class _TableCheckoutScreenState extends ConsumerState<TableCheckoutScreen> {
                                   currencyFormatter: _currencyFormatter,
                                   onCharge: () => _handleCharge(pedido),
                                   onViewTicket: () =>
-                                      _openTicket(pedido.id, pedido),
+                                      _openTicket(pedido.id.value, pedido),
                                 ),
                               );
                             },
@@ -178,16 +180,18 @@ class _TableCheckoutScreenState extends ConsumerState<TableCheckoutScreen> {
           ),
           body: Stack(
             children: [
-              Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      Color(0xFF0F0F23),
-                      Color(0xFF1A1A2E),
-                      Color(0xFF16213E),
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+              Positioned.fill(
+                child: Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        Color(0xFF0F0F23),
+                        Color(0xFF1A1A2E),
+                        Color(0xFF16213E),
+                      ],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
                   ),
                 ),
               ),
@@ -428,7 +432,7 @@ class _TableCheckoutScreenState extends ConsumerState<TableCheckoutScreen> {
               ),
               _buildModeChip(
                 label: 'Para llevar',
-                value: 'para_llevar',
+                value: 'parallevar',
                 selectedValue: _modeFilter,
                 color: const Color(0xFF34D399),
               ),
@@ -531,7 +535,7 @@ class _TableCheckoutScreenState extends ConsumerState<TableCheckoutScreen> {
           (pedido.clienteNombre ?? pedido.cliente ?? '').toLowerCase();
       final telefono = (pedido.clienteTelefono ?? '').toLowerCase();
       final direccion = (pedido.clienteDireccion ?? '').toLowerCase();
-      final identifier = pedido.id.toLowerCase();
+      final identifier = pedido.id.value.toLowerCase();
 
       return mesa.contains(query) ||
           cliente.contains(query) ||
@@ -559,10 +563,10 @@ class _TableCheckoutScreenState extends ConsumerState<TableCheckoutScreen> {
 
     for (final pedido in pedidos) {
       if (pedido.pagado) {
-        paidTotal += pedido.total;
+        paidTotal += pedido.total.value;
         paidCount++;
       } else {
-        pendingTotal += pedido.total;
+        pendingTotal += pedido.total.value;
         pendingCount++;
       }
     }
@@ -598,7 +602,7 @@ class _TableCheckoutScreenState extends ConsumerState<TableCheckoutScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => PaymentBottomSheet(
-        pedidoId: pedido.id,
+        pedidoId: pedido.id.value,
         onPaid: () =>
             SnackbarHelper.showSuccess('Pago registrado correctamente'),
       ),
@@ -606,13 +610,13 @@ class _TableCheckoutScreenState extends ConsumerState<TableCheckoutScreen> {
 
     if (result == true && mounted) {
       // Liberar la mesa si es un pedido de mesa
-      if (pedido.mode.toLowerCase() == 'mesa' && pedido.mesaId != null) {
+      if (pedido.mode.toLowerCase() == 'mesa' && pedido.mesaId.value != null) {
         await _liberarMesaTrasPago(pedido);
       }
 
       // Navegar al ticket para mostrar el comprobante
       if (mounted) {
-        _openTicket(pedido.id, pedido);
+        _openTicket(pedido.id.value, pedido);
       }
     }
   }
@@ -620,9 +624,9 @@ class _TableCheckoutScreenState extends ConsumerState<TableCheckoutScreen> {
   /// Libera la mesa después de completar el pago
   Future<void> _liberarMesaTrasPago(Pedido pedido) async {
     try {
-      final mesaIdInt = pedido.mesaId is String
-          ? int.tryParse(pedido.mesaId.toString())
-          : (pedido.mesaId is int ? pedido.mesaId as int : null);
+      final mesaIdInt = pedido.mesaId.value is String
+          ? int.tryParse(pedido.mesaId.value.toString())
+          : (pedido.mesaId.value is int ? pedido.mesaId.value as int : null);
 
       if (mesaIdInt == null) return;
 
@@ -644,7 +648,7 @@ class _TableCheckoutScreenState extends ConsumerState<TableCheckoutScreen> {
         fechaReserva: null,
       );
 
-      await ref.read(mesasMeseroProvider.notifier).editarMesa(mesaActualizada);
+      await ref.read(mesaActionsProvider).editarMesa(mesaActualizada);
     } catch (e) {
       // Silenciosamente fallar si no se puede liberar la mesa
       debugPrint('Error al liberar mesa tras pago: $e');
@@ -655,8 +659,8 @@ class _TableCheckoutScreenState extends ConsumerState<TableCheckoutScreen> {
     final mesaNombre = (pedido.mesaNombre ?? '').trim();
     final clienteNombre = (pedido.clienteNombre ?? '').trim();
     final query = <String, String>{};
-    if (pedido.mesaId != null) {
-      query['mesaId'] = pedido.mesaId.toString();
+    if (pedido.mesaId.value != null) {
+      query['mesaId'] = pedido.mesaId.value.toString();
     }
     if (mesaNombre.isNotEmpty) {
       query['mesaNombre'] = mesaNombre;
@@ -740,7 +744,7 @@ class _CheckoutCard extends StatelessWidget {
     final priorityColor =
         isPriority ? const Color(0xFFEF4444) : const Color(0xFF38BDF8);
     final isPaid = pedido.pagado;
-    final totalFormatted = currencyFormatter.format(pedido.total);
+    final totalFormatted = currencyFormatter.format(pedido.total.value);
     final pendingLabel = isPaid ? 'Pagado' : 'Pendiente por cobrar';
     final statusLabel = isPaid ? 'Pagado' : _statusText(pedido.status);
 

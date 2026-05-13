@@ -1,11 +1,12 @@
-import 'package:restaurante_app/data/models/product_model.dart';
+﻿import 'package:restaurante_app/data/models/product_model.dart';
 import 'package:restaurante_app/data/models/additonal_model.dart';
+export 'package:restaurante_app/core/value_objects/value_objects.dart';
 
 class ItemCarrito {
   final ProductModel producto;
   int cantidad;
   final List<String> modificacionesSeleccionadas;
-  final double precioUnitario;
+  final MoneyAmount precioUnitario;
   final String? notas;
   final List<AdditionalModel>? adicionales;
 
@@ -13,19 +14,19 @@ class ItemCarrito {
     required this.producto,
     this.cantidad = 1,
     this.modificacionesSeleccionadas = const [],
-    this.precioUnitario = 0.0,
+    this.precioUnitario = const MoneyAmount(0.0),
     this.notas,
     this.adicionales,
   });
 
-  double get subtotal {
-    double precioBase = precioUnitario * cantidad;
-    double precioAdicionales = 0.0;
+  MoneyAmount get subtotal {
+    MoneyAmount precioBase = precioUnitario * cantidad;
+    double precioAdicionalesRaw = 0.0;
     
     if (adicionales != null) {
-      precioAdicionales = adicionales!.fold(0.0, (sum, adicional) => sum + adicional.price) * cantidad;
+      precioAdicionalesRaw = adicionales!.fold(0.0, (sum, adicional) => sum + adicional.price.value) * cantidad;
     }
     
-    return precioBase + precioAdicionales;
+    return precioBase + MoneyAmount(precioAdicionalesRaw);
   }
 }

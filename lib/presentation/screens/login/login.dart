@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:restaurante_app/core/constants/app_constants.dart';
 import 'package:restaurante_app/core/helpers/snackbar_helper.dart';
+import 'package:restaurante_app/presentation/controllers/login/login_controller.dart';
 import 'package:restaurante_app/presentation/providers/login/login_provider.dart';
+import 'package:restaurante_app/core/helpers/remember_session_store.dart';
 import 'package:restaurante_app/presentation/widgets/app_text_form_field.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -24,6 +26,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     loginController.passwordController.clear();
     loginController.emailController.addListener(_validateFields);
     loginController.passwordController.addListener(_validateFields);
+
+    readRememberSession().then((stored) {
+      if (!mounted || stored == null) return;
+      ref.read(rememberSessionProvider.notifier).state = stored;
+    });
   }
 
   void _validateFields() {
@@ -35,6 +42,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   @override
   void dispose() {
+    final loginController = ref.read(loginControllerProvider);
+    loginController.emailController.removeListener(_validateFields);
+    loginController.passwordController.removeListener(_validateFields);
     super.dispose();
   }
 
@@ -44,11 +54,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final loginController = ref.watch(loginControllerProvider);
     final isPasswordVisible = ref.watch(passwordVisibilityProvider);
     final isFieldsValid = ref.watch(fieldsValidProvider);
+    final rememberSession = ref.watch(rememberSessionProvider);
 
     const String assetName = 'assets/icon/default-no-logo.png';
 
     return Scaffold(
-      resizeToAvoidBottomInset: false,
+      resizeToAvoidBottomInset: true,
       body: Container(
         width: double.infinity,
         height: double.infinity,
@@ -63,23 +74,27 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             ],
           ),
         ),
-        child: Center(
-          child: SingleChildScrollView(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 24),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 24),
-                    child: Image.asset(
-                      assetName,
-                      width: 300,
-                    ),
-                  ),
-                  Form(
-                    key: _formKey,
-                    child: Column(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 24),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 24),
+                        child: Image.asset(
+                          assetName,
+                          width: 300,
+                        ),
+                      ),
+                      Form(
+                        key: _formKey,
+                        child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         // Text(
@@ -94,11 +109,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         AppTextFormField(
                           controller: loginController.emailController,
                           labelText: "Correo o usuario",
-                          keyboardType: TextInputType.emailAddress,
+                          keyboardType: TextInputType.text,
                           textInputAction: TextInputAction.next,
                           style: const TextStyle(color: Colors.white),
                           decoration: InputDecoration(
-                            hintText: 'Ingresa tu correo o usuario',
+                            hintText: 'Correo o nombre de usuario',
                             filled: true,
                             fillColor: Colors.white12,
                             border: OutlineInputBorder(
@@ -110,11 +125,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           ),
                           autovalidateMode: AutovalidateMode.onUserInteraction,
                           validator: (value) {
-                            return value!.isEmpty
-                                ? "Ingresa correo"
-                                : AppConstants.emailRegex.hasMatch(value)
-                                    ? null
-                                    : "Correo no válido";
+                            if (value == null || value.trim().isEmpty) {
+                              return 'Ingresa correo o usuario';
+                            }
+                            return loginController.isIdentifierValid(value)
+                                ? null
+                                : 'Correo o usuario no válido';
                           },
                         ),
                         const SizedBox(height: 16),
@@ -162,9 +178,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           mainAxisAlignment: MainAxisAlignment.start,
                           children: [
                             Checkbox(
-                              value: "Recordar sesión" == "Recordar sesión",
+                              value: rememberSession,
                               activeColor: const Color(0xFF8846E8),
-                              onChanged: (value) => (),
+                              onChanged: (value) {
+                                if (value == null) return;
+                                ref
+                                    .read(rememberSessionProvider.notifier)
+                                    .state = value;
+                              },
                             ),
                             const Text("Recordar sesión",
                                 style: TextStyle(color: Colors.white54)),
@@ -184,17 +205,32 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           onPressed: isFieldsValid &&
                                   (_formKey.currentState?.validate() ?? false)
                               ? () async {
-                                  final success =
-                                      await loginController.login(ref);
-                                  if (success) {
-                                    if (context.mounted) {
+                                  final remember =
+                                      ref.read(rememberSessionProvider);
+                                  final result =
+                                      await loginController.login(
+                                    ref,
+                                    rememberSession: remember,
+                                  );
+                                  if (!context.mounted) return;
+                                  switch (result) {
+                                    case LoginResult.success:
                                       context.go('/splash-screen');
-                                    }
-                                  } else {
-                                    if (context.mounted) {
+                                      break;
+                                    case LoginResult.invalidFields:
+                                      break;
+                                    case LoginResult.usernameNotFound:
                                       SnackbarHelper.showError(
-                                          "Inicio de sesión fallido");
-                                    }
+                                        'Ese nombre de usuario no está enlazado al correo. '
+                                        'Prueba con el correo o pide al administrador que use '
+                                        '"Reparar inicio de sesión con usuario" en Configuración.',
+                                      );
+                                      break;
+                                    case LoginResult.wrongCredentials:
+                                      SnackbarHelper.showError(
+                                        'Correo/usuario o contraseña incorrectos',
+                                      );
+                                      break;
                                   }
                                 }
                               : null,
@@ -218,10 +254,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ],
                     ),
                   ),
-                ],
+                    ],
+                  ),
+                ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );

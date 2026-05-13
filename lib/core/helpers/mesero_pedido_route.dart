@@ -7,7 +7,7 @@ import 'package:restaurante_app/data/models/pedido.dart';
 /// - `/mesero/pedidos/detalle/para-llevar/:pedidoId`
 /// - `/mesero/pedidos/detalle/:mesaId/:pedidoId`
 String meseroPedidoDetailLocation(Pedido pedido) {
-  final pid = pedido.id;
+  final pid = pedido.id.value;
   final modeNorm = pedido.mode
       .toLowerCase()
       .replaceAll('_', '')
@@ -21,14 +21,14 @@ String meseroPedidoDetailLocation(Pedido pedido) {
     return '/mesero/pedidos/detalle/para-llevar/$pid';
   }
 
-  final mesaSegment = pedido.mesaId != null
-      ? pedido.mesaId.toString()
+  final mesaSegment = pedido.mesaId.value != null
+      ? pedido.mesaId.value.toString()
       : ((pedido.tableNumber?.trim().isNotEmpty ?? false)
           ? pedido.tableNumber!.trim()
           : 'mesa');
 
   final qp = <String, String>{
-    if (pedido.mesaId != null) 'mesaId': pedido.mesaId.toString(),
+    if (pedido.mesaId.value != null) 'mesaId': pedido.mesaId.value.toString(),
     if (pedido.mesaNombre != null && pedido.mesaNombre!.trim().isNotEmpty)
       'mesaNombre': pedido.mesaNombre!.trim(),
     if (pedido.clienteNombre != null && pedido.clienteNombre!.trim().isNotEmpty)

@@ -3,43 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:restaurante_app/data/models/turno_model.dart';
 import 'package:restaurante_app/core/helpers/snackbar_helper.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:restaurante_app/presentation/providers/login/auth_service.dart';
 import 'dart:async';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest.dart' as tz;
 
-/// Provider para el usuario actual
-final currentUserProvider = StreamProvider<User?>((ref) {
-  return FirebaseAuth.instance.authStateChanges();
-});
 
-/// Provider para obtener el rol del usuario actual
-final userRoleProvider = StreamProvider<String?>((ref) {
-  final userAsync = ref.watch(currentUserProvider);
-
-  return userAsync.when(
-    data: (user) {
-      if (user == null) {
-        return Stream.value(null);
-      }
-
-      return FirebaseFirestore.instance
-          .collection('usuario')
-          .doc(user.uid)
-          .snapshots()
-          .map((doc) {
-        if (!doc.exists) return null;
-        final data = doc.data();
-        return data?['rol']?.toString().toLowerCase();
-      });
-    },
-    loading: () => Stream.value(null),
-    error: (_, __) => Stream.value(null),
-  );
-});
 
 /// Provider para obtener el turno activo del usuario actual
 final turnoActivoProvider = StreamProvider<TurnoModel?>((ref) {
-  final userAsync = ref.watch(currentUserProvider);
+  final userAsync = ref.watch(authStateChangesProvider);
 
   return userAsync.when(
     data: (user) {
@@ -288,13 +261,14 @@ class TurnoController {
 final turnoControllerProvider = Provider<TurnoController>((ref) {
   final controller = TurnoController();
 
-  ref.onDispose(() {
-    controller.dispose();
+  // Verificar turnos expirados cada minuto
+  final timer = Timer.periodic(const Duration(minutes: 1), (_) {
+    controller.verificarTurnosExpirados();
   });
 
-  // Verificar turnos expirados cada minuto
-  Timer.periodic(const Duration(minutes: 1), (_) {
-    controller.verificarTurnosExpirados();
+  ref.onDispose(() {
+    timer.cancel();
+    controller.dispose();
   });
 
   return controller;

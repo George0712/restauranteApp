@@ -1,9 +1,11 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:restaurante_app/core/helpers/snackbar_helper.dart';
 import 'package:restaurante_app/core/theme/app_theme.dart';
+import 'package:restaurante_app/core/helpers/remember_session_store.dart';
 import 'package:restaurante_app/firebase_options.dart';
 import 'routes/app_routes.dart';
 
@@ -13,9 +15,18 @@ Future<void> main() async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+  await _signOutIfSessionShouldNotPersist();
   await initializeDateFormatting('es');
 
   runApp(const ProviderScope(child: MyApp()));
+}
+
+/// Si el usuario eligió no recordar sesión, se cierra la sesión al abrir la app.
+Future<void> _signOutIfSessionShouldNotPersist() async {
+  final remember = await readRememberSession();
+  if (remember == false && FirebaseAuth.instance.currentUser != null) {
+    await FirebaseAuth.instance.signOut();
+  }
 }
 
 class MyApp extends StatelessWidget {

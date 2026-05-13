@@ -23,23 +23,81 @@ class _HistorialScreenState extends ConsumerState<HistorialScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final statsAsync = ref.watch(pedidosStatsProvider);
+    final docsAsync = ref.watch(meseroHistorialPedidosDocsProvider);
 
-    return statsAsync.when(
-      data: (stats) => _buildHistorialContent(stats),
+    return docsAsync.when(
+      data: (docs) => _buildHistorialContent(docs),
       loading: () => _buildLoadingScreen(),
       error: (error, _) => _buildErrorScreen(error),
     );
   }
 
-  Widget _buildHistorialContent(Map<String, int> stats) {
-    final pendingCount = (stats['pendiente'] ?? 0) +
-        (stats['preparando'] ?? 0) +
-        (stats['en_preparacion'] ?? 0);
-    final completedCount = (stats['terminado'] ?? 0) +
-        (stats['pagado'] ?? 0) +
-        (stats['entregado'] ?? 0) +
-        (stats['cancelado'] ?? 0);
+  static bool _statusEnCurso(String status) {
+    final s = status.toLowerCase();
+    return s == 'pendiente' || s == 'preparando' || s == 'en_preparacion';
+  }
+
+  static bool _statusCompletado(String status) {
+    final s = status.toLowerCase();
+    return s == 'terminado' ||
+        s == 'cancelado' ||
+        s == 'completado' ||
+        s == 'entregado' ||
+        s == 'pagado' ||
+        s == 'finalizado' ||
+        s == 'cerrado';
+  }
+
+  static int _compareDocsByFecha(
+    QueryDocumentSnapshot<Map<String, dynamic>> a,
+    QueryDocumentSnapshot<Map<String, dynamic>> b,
+  ) {
+    try {
+      final dataA = a.data();
+      final dataB = b.data();
+
+      DateTime fechaA = DateTime.now();
+      DateTime fechaB = DateTime.now();
+
+      if (dataA['createdAt'] is Timestamp) {
+        fechaA = (dataA['createdAt'] as Timestamp).toDate();
+      } else if (dataA['timestamp'] is Timestamp) {
+        fechaA = (dataA['timestamp'] as Timestamp).toDate();
+      } else if (dataA['date'] is Timestamp) {
+        fechaA = (dataA['date'] as Timestamp).toDate();
+      }
+
+      if (dataB['createdAt'] is Timestamp) {
+        fechaB = (dataB['createdAt'] as Timestamp).toDate();
+      } else if (dataB['timestamp'] is Timestamp) {
+        fechaB = (dataB['timestamp'] as Timestamp).toDate();
+      } else if (dataB['date'] is Timestamp) {
+        fechaB = (dataB['date'] as Timestamp).toDate();
+      }
+
+      return fechaB.compareTo(fechaA);
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  Widget _buildHistorialContent(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+  ) {
+    final enCurso = docs.where((d) {
+      final s = (d.data()['status'] ?? '').toString();
+      return _statusEnCurso(s);
+    }).toList()
+      ..sort(_compareDocsByFecha);
+
+    final completados = docs.where((d) {
+      final s = (d.data()['status'] ?? '').toString();
+      return _statusCompletado(s);
+    }).toList()
+      ..sort(_compareDocsByFecha);
+
+    final pendingCount = enCurso.length;
+    final completedCount = completados.length;
 
     // Si no hay pedidos en curso, iniciar en la pestaña de completados
     final initialIndex = pendingCount == 0 ? 1 : 0;
@@ -75,6 +133,8 @@ class _HistorialScreenState extends ConsumerState<HistorialScreen> {
         body: Stack(
           children: [
             Container(
+              width: double.infinity,
+              height: double.infinity,
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
@@ -117,8 +177,14 @@ class _HistorialScreenState extends ConsumerState<HistorialScreen> {
                       child: TabBarView(
                         physics: const BouncingScrollPhysics(),
                         children: [
-                          _buildPedidosEnCurso(),
-                          _buildPedidosCompletados(),
+                          _buildPedidosLista(
+                            enCurso.take(50).toList(),
+                            'No hay pedidos en curso',
+                          ),
+                          _buildPedidosLista(
+                            completados.take(100).toList(),
+                            'No hay pedidos completados',
+                          ),
                         ],
                       ),
                     ),
@@ -132,10 +198,28 @@ class _HistorialScreenState extends ConsumerState<HistorialScreen> {
     );
   }
 
+  Widget _buildPedidosLista(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+    String emptyMessage,
+  ) {
+    if (docs.isEmpty) {
+      return _buildEmptyWidget(emptyMessage);
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.only(top: 8, bottom: 16),
+      itemCount: docs.length,
+      itemBuilder: (context, index) {
+        return _buildPedidoCard(docs[index]);
+      },
+    );
+  }
+
   Widget _buildLoadingScreen() {
     return Scaffold(
       backgroundColor: Colors.black,
       body: Container(
+        width: double.infinity,
+        height: double.infinity,
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             colors: [
@@ -182,6 +266,8 @@ class _HistorialScreenState extends ConsumerState<HistorialScreen> {
         ),
       ),
       body: Container(
+        width: double.infinity,
+        height: double.infinity,
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             colors: [
@@ -226,179 +312,6 @@ class _HistorialScreenState extends ConsumerState<HistorialScreen> {
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildPedidosEnCurso() {
-    return StreamBuilder<QuerySnapshot>(
-      stream: _firestore.collection('pedido').where('status',
-          whereIn: ['pendiente', 'preparando', 'en_preparacion']).snapshots(),
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return _buildErrorWidget(
-              'Error al cargar pedidos en curso', snapshot.error);
-        }
-
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(
-            child: CircularProgressIndicator(color: Colors.white),
-          );
-        }
-
-        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-          return _buildEmptyWidget('No hay pedidos en curso');
-        }
-
-        final docs = snapshot.data!.docs;
-
-        // Ordenar por fecha de creación (más reciente primero)
-        docs.sort((a, b) {
-          try {
-            final dataA = a.data() as Map<String, dynamic>;
-            final dataB = b.data() as Map<String, dynamic>;
-
-            DateTime fechaA = DateTime.now();
-            DateTime fechaB = DateTime.now();
-
-            // Intentar obtener fecha de varios campos posibles
-            if (dataA['createdAt'] is Timestamp) {
-              fechaA = (dataA['createdAt'] as Timestamp).toDate();
-            } else if (dataA['timestamp'] is Timestamp) {
-              fechaA = (dataA['timestamp'] as Timestamp).toDate();
-            } else if (dataA['date'] is Timestamp) {
-              fechaA = (dataA['date'] as Timestamp).toDate();
-            }
-
-            if (dataB['createdAt'] is Timestamp) {
-              fechaB = (dataB['createdAt'] as Timestamp).toDate();
-            } else if (dataB['timestamp'] is Timestamp) {
-              fechaB = (dataB['timestamp'] as Timestamp).toDate();
-            } else if (dataB['date'] is Timestamp) {
-              fechaB = (dataB['date'] as Timestamp).toDate();
-            }
-
-            return fechaB.compareTo(fechaA); // Más reciente primero
-          } catch (e) {
-            // En caso de error, mantener orden original
-            return 0;
-          }
-        });
-
-        // Limitar a 50 elementos para mejor rendimiento
-        final limitedDocs = docs.take(50).toList();
-
-        return ListView.builder(
-          padding: const EdgeInsets.only(top: 8, bottom: 16),
-          itemCount: limitedDocs.length,
-          itemBuilder: (context, index) {
-            return _buildPedidoCard(limitedDocs[index]);
-          },
-        );
-      },
-    );
-  }
-
-  Widget _buildPedidosCompletados() {
-    return StreamBuilder<QuerySnapshot>(
-      stream: _firestore.collection('pedido').where('status', whereIn: [
-        'terminado',
-        'cancelado',
-        'completado',
-        'entregado',
-        'pagado',
-        'finalizado',
-        'cerrado'
-      ]).snapshots(),
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return _buildErrorWidget(
-              'Error al cargar pedidos completados', snapshot.error);
-        }
-
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(
-            child: CircularProgressIndicator(color: Colors.white),
-          );
-        }
-
-        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-          return _buildEmptyWidget('No hay pedidos completados');
-        }
-
-        final docs = snapshot.data!.docs;
-
-        // Ordenar por fecha de creación (más reciente primero)
-        docs.sort((a, b) {
-          try {
-            final dataA = a.data() as Map<String, dynamic>;
-            final dataB = b.data() as Map<String, dynamic>;
-
-            DateTime fechaA = DateTime.now();
-            DateTime fechaB = DateTime.now();
-
-            // Intentar obtener fecha de varios campos posibles
-            if (dataA['createdAt'] is Timestamp) {
-              fechaA = (dataA['createdAt'] as Timestamp).toDate();
-            } else if (dataA['timestamp'] is Timestamp) {
-              fechaA = (dataA['timestamp'] as Timestamp).toDate();
-            } else if (dataA['date'] is Timestamp) {
-              fechaA = (dataA['date'] as Timestamp).toDate();
-            }
-
-            if (dataB['createdAt'] is Timestamp) {
-              fechaB = (dataB['createdAt'] as Timestamp).toDate();
-            } else if (dataB['timestamp'] is Timestamp) {
-              fechaB = (dataB['timestamp'] as Timestamp).toDate();
-            } else if (dataB['date'] is Timestamp) {
-              fechaB = (dataB['date'] as Timestamp).toDate();
-            }
-
-            return fechaB.compareTo(fechaA); // Más reciente primero
-          } catch (e) {
-            // En caso de error, mantener orden original
-            return 0;
-          }
-        });
-
-        // Limitar a 100 elementos para el historial completo
-        final limitedDocs = docs.take(100).toList();
-
-        return ListView.builder(
-          padding: const EdgeInsets.only(top: 8, bottom: 16),
-          itemCount: limitedDocs.length,
-          itemBuilder: (context, index) {
-            return _buildPedidoCard(limitedDocs[index]);
-          },
-        );
-      },
-    );
-  }
-
-  Widget _buildErrorWidget(String message, dynamic error) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Icon(Icons.error_outline, color: Colors.red, size: 48),
-          const SizedBox(height: 16),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Error: $error',
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.red, fontSize: 12),
-          ),
-          const SizedBox(height: 16),
-          ElevatedButton(
-            onPressed: () => setState(() {}),
-            child: const Text('Reintentar'),
-          ),
-        ],
       ),
     );
   }

@@ -9,6 +9,7 @@ import 'package:iconify_flutter/icons/bi.dart';
 import 'package:restaurante_app/core/constants/app_constants.dart';
 import 'package:restaurante_app/core/constants/app_strings.dart';
 import 'package:restaurante_app/core/helpers/snackbar_helper.dart';
+import 'package:restaurante_app/core/value_objects/value_objects.dart';
 import 'package:restaurante_app/presentation/providers/admin/admin_provider.dart';
 import 'package:restaurante_app/presentation/providers/admin/permission_service.dart';
 import 'package:restaurante_app/presentation/widgets/custom_input_field.dart';
@@ -149,7 +150,7 @@ class _CreateItemProductScreenState
 
     registerProductController.nombreController.text = producto.name ?? '';
     registerProductController.precioController.text =
-        (producto.price ?? 0).toDouble().toStringAsFixed(0);
+        (producto.price.value ?? 0).toDouble().toStringAsFixed(0);
     registerProductController.tiempoPreparacionController.text =
         (producto.tiempoPreparacion ?? 0).toString();
     registerProductController.ingredientesController.text =
@@ -341,7 +342,7 @@ class _CreateItemProductScreenState
         result = await registerProductController.registrarProducto(
           ref,
           nombre: registerProductController.nombreController.text.trim(),
-          precio: double.parse(registerProductController.precioController.text),
+          precio: MoneyAmount(double.parse(registerProductController.precioController.text)),
           tiempoPreparacion: int.parse(
               registerProductController.tiempoPreparacionController.text),
           ingredientes:

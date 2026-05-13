@@ -15,13 +15,15 @@ import 'package:iconify_flutter/icons/ion.dart';
 import 'package:iconify_flutter/icons/ri.dart';
 
 import 'package:intl/intl.dart';
+import 'package:restaurante_app/core/helpers/snackbar_helper.dart';
 
 import 'package:restaurante_app/data/models/notification_model.dart';
 import 'package:restaurante_app/presentation/providers/notification/notification_provider.dart';
 import 'package:restaurante_app/presentation/widgets/notification_bell.dart';
-import 'package:restaurante_app/presentation/providers/cocina/order_provider.dart';
+import 'package:restaurante_app/presentation/providers/mesero/pedidos_provider.dart';
 import 'package:restaurante_app/presentation/providers/mesero/mesas_provider.dart';
 import 'package:restaurante_app/presentation/providers/mesero/turno_provider.dart';
+import 'package:restaurante_app/data/models/pedido.dart';
 
 class HomeMeseroScreen extends ConsumerStatefulWidget {
   const HomeMeseroScreen({super.key});
@@ -153,16 +155,18 @@ class _HomeMeseroScreenState extends ConsumerState<HomeMeseroScreen> {
         ),
         body: Stack(
           children: [
-            Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    Color(0xFF0F0F23),
-                    Color(0xFF1A1A2E),
-                    Color(0xFF16213E),
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+            Positioned.fill(
+              child: Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Color(0xFF0F0F23),
+                      Color(0xFF1A1A2E),
+                      Color(0xFF16213E),
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
                 ),
               ),
             ),
@@ -205,7 +209,8 @@ class _HomeMeseroScreenState extends ConsumerState<HomeMeseroScreen> {
 
   Widget _buildShiftOverview(bool isTablet) {
     final mesasAsync = ref.watch(mesasStreamProvider);
-    final orderStats = ref.watch(orderStatsProvider);
+    final statsAsync = ref.watch(meseroPedidoStatsProvider);
+    final orderStats = statsAsync.value ?? {};
     final turnoAsync = ref.watch(turnoActivoProvider);
 
     final mesasActivas = mesasAsync.when(
@@ -228,31 +233,12 @@ class _HomeMeseroScreenState extends ConsumerState<HomeMeseroScreen> {
       error: (_, __) => 0,
     );
 
-    const pendingKeys = [
-      'pendiente',
-      'preparando',
-      'nuevo',
-      'enPreparacion',
-      'en_preparacion',
-      'processing'
-    ];
-    const readyKeys = [
-      'terminado',
-      'entregado',
-      'listo',
-      'completado',
-      'ready'
-    ];
+    int ordenesPendientes = (orderStats[PedidoStatus.nuevo] ?? 0) +
+                           (orderStats[PedidoStatus.pendiente] ?? 0) +
+                           (orderStats[PedidoStatus.preparando] ?? 0);
 
-    int ordenesPendientes = 0;
-    for (final key in pendingKeys) {
-      ordenesPendientes += orderStats[key] ?? 0;
-    }
-
-    int entregasListas = 0;
-    for (final key in readyKeys) {
-      entregasListas += orderStats[key] ?? 0;
-    }
+    int entregasListas = (orderStats[PedidoStatus.terminado] ?? 0) +
+                        (orderStats[PedidoStatus.entregado] ?? 0);
 
     final stats = [
       _ShiftStat(
@@ -478,31 +464,43 @@ class _HomeMeseroScreenState extends ConsumerState<HomeMeseroScreen> {
   }
 
   Widget _buildQuickActions(BuildContext context, bool isTablet) {
+    void handleOrderTap(String route) {
+      if (!_turnoActivoAutomatico) {
+        SnackbarHelper.showError('No puedes realizar pedidos mientras el turno esté inactivo.');
+        return;
+      }
+      context.push(route);
+    }
+
     final actions = [
       _QuickAction(
         title: 'Mesas',
         color: const Color(0xFF8B5CF6),
         icon:
             const Iconify(Ri.restaurant_2_fill, size: 34, color: Colors.white),
-        onTap: () => context.push('/mesero/pedidos/mesas'),
+        onTap: () => handleOrderTap('/mesero/pedidos/mesas'),
+        isEnabled: _turnoActivoAutomatico,
       ),
       _QuickAction(
         title: 'Domicilios',
         color: const Color(0xFF22D3EE),
         icon: const Iconify(Ri.motorbike_fill, size: 34, color: Colors.white),
-        onTap: () => context.push('/mesero/pedidos/domicilio'),
+        onTap: () => handleOrderTap('/mesero/pedidos/domicilio'),
+        isEnabled: _turnoActivoAutomatico,
       ),
       _QuickAction(
         title: 'Para llevar',
         color: const Color(0xFF34D399),
         icon: const Iconify(Ion.fast_food, size: 34, color: Colors.white),
-        onTap: () => context.push('/mesero/pedidos/para-llevar'),
+        onTap: () => handleOrderTap('/mesero/pedidos/para-llevar'),
+        isEnabled: _turnoActivoAutomatico,
       ),
       _QuickAction(
         title: 'Historial',
         color: const Color(0xFFF97316),
         icon: const Iconify(Ri.history_fill, size: 34, color: Colors.white),
         onTap: () => context.push('/mesero/historial'),
+        isEnabled: true,
       ),
     ];
 
@@ -577,7 +575,7 @@ class _HomeMeseroScreenState extends ConsumerState<HomeMeseroScreen> {
         onTap: () => context.push('/mesero/pedidos/seguimiento'),
       ),
       _WorkflowAction(
-        title: 'Cobrar mesa',
+        title: 'Cobrar Pedidos',
         description: 'Cierra cuentas y genera recibos de forma agil.',
         icon: Icons.attach_money_rounded,
         color: const Color(0xFF22C55E),
@@ -787,12 +785,14 @@ class _QuickAction {
   final Color color;
   final Widget icon;
   final VoidCallback onTap;
+  final bool isEnabled;
 
   const _QuickAction({
     required this.title,
     required this.color,
     required this.icon,
     required this.onTap,
+    this.isEnabled = true,
   });
 }
 
@@ -817,11 +817,13 @@ class _QuickActionCard extends StatelessWidget {
 
     return GestureDetector(
       onTap: action.onTap,
-      child: Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: isTablet ? 18 : 14,
-          vertical: isTablet ? 16 : 14,
-        ),
+      child: Opacity(
+        opacity: action.isEnabled ? 1.0 : 0.4,
+        child: Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: isTablet ? 18 : 14,
+            vertical: isTablet ? 16 : 14,
+          ),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
           gradient: LinearGradient(
@@ -862,6 +864,7 @@ class _QuickActionCard extends StatelessWidget {
           ],
         ),
       ),
+    )
     );
   }
 }

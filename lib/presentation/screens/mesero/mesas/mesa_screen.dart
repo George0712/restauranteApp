@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:math' as math;
 
@@ -95,6 +95,8 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
             children: [
               // Contenido principal
               Container(
+                width: double.infinity,
+                height: double.infinity,
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(
                     colors: [
@@ -125,6 +127,8 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
       },
       loading: () => Scaffold(
         body: Container(
+          width: double.infinity,
+          height: double.infinity,
           decoration: const BoxDecoration(
             gradient: LinearGradient(
               colors: [
@@ -156,6 +160,8 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
         ),
         extendBodyBehindAppBar: true,
         body: Container(
+          width: double.infinity,
+          height: double.infinity,
           decoration: const BoxDecoration(
             gradient: LinearGradient(
               colors: [
@@ -471,17 +477,17 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
     try {
       final user = await ref.read(userModelProvider.future);
       meseroId = user.uid;
-      meseroNombre = '${user.nombre} ${user.apellidos}'.trim();
+      meseroNombre = user.meseroNombreParaPedido();
     } catch (e) {
       debugPrint('Error obteniendo mesero: $e');
     }
 
     final nuevoPedido = Pedido(
-      id: pedidoId,
+      id: OrderId(pedidoId),
       status: 'pendiente',
       mode: 'mesa',
-      subtotal: 0.0,
-      total: 0.0,
+      subtotal: const MoneyAmount(0.0),
+      total: const MoneyAmount(0.0),
       tableNumber: tableUuid,
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
@@ -490,7 +496,7 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
       notas: null,
       meseroId: meseroId,
       meseroNombre: meseroNombre,
-      mesaId: mesa.id,
+      mesaId: TableId(mesa.id),
       mesaNombre: 'Mesa ${mesa.id}',
       clienteNombre: clienteVisible,
     );
@@ -514,7 +520,7 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
     // Usamos addPostFrameCallback para asegurar que la navegación ya inició
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       ref.read(pedidos.pedidosProvider.notifier).agregarPedido(nuevoPedido);
-      await ref.read(mesasMeseroProvider.notifier).editarMesa(mesaActualizada);
+      await ref.read(mesaActionsProvider).editarMesa(mesaActualizada);
     });
   }
 
@@ -1072,7 +1078,7 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
         fechaReserva: null,
       );
 
-      await ref.read(mesasMeseroProvider.notifier).editarMesa(mesaActualizada);
+      await ref.read(mesaActionsProvider).editarMesa(mesaActualizada);
 
       if (!mounted) {
         return true;
@@ -1130,7 +1136,7 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
     );
 
     try {
-      await ref.read(mesasMeseroProvider.notifier).editarMesa(mesaReservada);
+      await ref.read(mesaActionsProvider).editarMesa(mesaReservada);
       if (!mounted) return;
 
       setState(() {
@@ -1150,7 +1156,11 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
       context.pop();
     }
     if (mesa.pedidoId != null && mounted) {
-      context.push('/mesero/pedidos/detalle/${mesa.id}/${mesa.pedidoId}');
+      final mesaNombreEncoded = Uri.encodeComponent('Mesa ${mesa.id}');
+      final clienteNombreEncoded = Uri.encodeComponent(mesa.cliente ?? '');
+      context.push(
+        '/mesero/pedidos/detalle/${mesa.id}/${mesa.pedidoId}?mesaId=${mesa.id}&mesaNombre=$mesaNombreEncoded&clienteNombre=$clienteNombreEncoded',
+      );
     }
   }
 
@@ -1310,7 +1320,7 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
         fechaReserva: null,
       );
 
-      await ref.read(mesasMeseroProvider.notifier).editarMesa(mesaActualizada);
+      await ref.read(mesaActionsProvider).editarMesa(mesaActualizada);
 
       setState(() => mesaSeleccionadaId = null);
     } catch (e) {
@@ -1376,7 +1386,7 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
                 fechaReserva: null,
               );
               ref
-                  .read(mesasMeseroProvider.notifier)
+                  .read(mesaActionsProvider)
                   .editarMesa(mesaActualizada);
               setState(() => mesaSeleccionadaId = null);
               Navigator.pop(context);
@@ -1410,7 +1420,7 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
         fechaReserva: null,
       );
 
-      await ref.read(mesasMeseroProvider.notifier).editarMesa(mesaActualizada);
+      await ref.read(mesaActionsProvider).editarMesa(mesaActualizada);
 
       if (mounted) {
         SnackbarHelper.showInfo(
@@ -1450,16 +1460,7 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
   }
 
   Color _colorPorEstado(String estado) {
-    switch (estado) {
-      case 'disponible':
-        return Colors.green;
-      case 'ocupada':
-        return Colors.orange;
-      case 'reservada':
-        return Colors.blue;
-      default:
-        return Colors.grey;
-    }
+    return Color(MesaEstado.color(estado));
   }
 
   IconData _iconoPorEstado(String estado) {
@@ -1476,8 +1477,7 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
   }
 
   String _estadoCapitalizado(String estado) {
-    if (estado.isEmpty) return 'Sin estado';
-    return estado[0].toUpperCase() + estado.substring(1);
+    return MesaEstado.label(estado);
   }
 }
 
@@ -1679,8 +1679,11 @@ class _AccionesRapidasMesaSheet extends ConsumerWidget {
           _buildAccionSecundaria(
             titulo: 'Liberar mesa',
             icono: Icons.logout,
-            color: Colors.orange,
-            onPressed: onLiberarMesa,
+            color: puedeCobrar ? Colors.white24 : Colors.orange,
+            onPressed: puedeCobrar
+                ? () => SnackbarHelper.showWarning(
+                    'No se puede liberar una mesa con cobro pendiente. Por favor, realice el cobro primero.')
+                : onLiberarMesa,
           ),
         );
 
@@ -1793,16 +1796,7 @@ class _AccionesRapidasMesaSheet extends ConsumerWidget {
   }
 
   Color _colorPorEstado(String estado) {
-    switch (estado) {
-      case 'disponible':
-        return Colors.green;
-      case 'ocupada':
-        return Colors.orange;
-      case 'reservada':
-        return Colors.blue;
-      default:
-        return Colors.grey;
-    }
+    return Color(MesaEstado.color(estado));
   }
 
   IconData _iconoPorEstado(String estado) {
@@ -1819,7 +1813,6 @@ class _AccionesRapidasMesaSheet extends ConsumerWidget {
   }
 
   String _estadoCapitalizado(String estado) {
-    if (estado.isEmpty) return 'Sin estado';
-    return estado[0].toUpperCase() + estado.substring(1);
+    return MesaEstado.label(estado);
   }
 }

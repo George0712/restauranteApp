@@ -1,9 +1,10 @@
-import 'package:restaurante_app/data/models/product_model.dart';
+﻿import 'package:restaurante_app/data/models/product_model.dart';
+export 'package:restaurante_app/core/value_objects/value_objects.dart';
 
 class ComboModel {
   final String id;
   final String name;
-  final double price;
+  final MoneyAmount price;
   final int timePreparation;
   final List<ProductModel> products;
   final String? photo;  
@@ -24,7 +25,7 @@ class ComboModel {
     return {
       'id': id,
       'name': name,
-      'price': price,
+      'price': price.value,
       'photo': photo,
       'timePreparation': timePreparation,
       'products': products.map((product) => product.toMap()).toList(),  
@@ -33,15 +34,18 @@ class ComboModel {
   }
 
   // Create ComboModel from Map
-  factory ComboModel.fromMap(Map<String, dynamic> map) {
+  factory ComboModel.fromMap(Map<String, dynamic> map, String id) {
     return ComboModel(
-      id: map['id'] as String,
-      name: map['name'] as String,
-      price: map['price'] as double,
-      photo: map['photo'] as String?,
-      timePreparation: map['timePreparation'] as int,
-      products: map['products'] as List<ProductModel>,
-      disponible: map['disponible'] as bool,
+      id: id,
+      name: map['name'] ?? '',
+      price: MoneyAmount((map['price'] ?? 0).toDouble()),
+      photo: map['photo'],
+      timePreparation: map['timePreparation'] ?? 0,
+      products: (map['products'] as List?)
+              ?.map((p) => ProductModel.fromMap(p, p['id'] ?? ''))
+              .toList() ??
+          [],
+      disponible: map['disponible'] ?? true,
     );
   }
 
@@ -49,7 +53,7 @@ class ComboModel {
   ComboModel copyWith({
     String? id,
     String? name,
-    double? price,
+    MoneyAmount? price,
     String? photo,
     int? timePreparation,
     List<ProductModel>? products,

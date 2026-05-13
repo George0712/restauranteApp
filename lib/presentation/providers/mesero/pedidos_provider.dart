@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'dart:developer' as developer;
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:restaurante_app/data/models/additonal_model.dart';
 import 'package:restaurante_app/data/models/item_carrito_model.dart';
@@ -18,7 +19,7 @@ class PedidosNotifier extends StateNotifier<List<Pedido>> {
   }
 
   void actualizarPedido(Pedido pedido) {
-    state = state.map((p) => p.id == pedido.id ? pedido : p).toList();
+    state = state.map((p) => p.id == pedido.id.value ? pedido : p).toList();
   }
 
   void eliminarPedido(String id) {
@@ -97,7 +98,7 @@ class CarritoNotifier extends StateNotifier<List<ItemCarrito>> {
           final carritoItem = ItemCarrito(
             producto: producto,
             cantidad: item['quantity'] ?? 1,
-            precioUnitario: (item['price'] ?? producto.price).toDouble(),
+            precioUnitario: MoneyAmount((item['price'] ?? producto.price.value).toDouble()),
             notas: item['notes'] ?? '',
             adicionales: adicionalesItem.isEmpty ? null : adicionalesItem,
             modificacionesSeleccionadas: modificacionesIds,
@@ -151,7 +152,7 @@ class CarritoNotifier extends StateNotifier<List<ItemCarrito>> {
     state = [];
   }
 
-  double get total => state.fold(0.0, (accumulator, item) => accumulator + item.subtotal);
+  double get total => state.fold(0.0, (accumulator, item) => accumulator + item.subtotal.value);
   int get cantidadTotal => state.fold(0, (total, item) => total + item.cantidad);
 
   bool _listasIguales(List<String> lista1, List<String> lista2) {
@@ -167,8 +168,9 @@ final carritoProvider = StateNotifierProvider<CarritoNotifier, List<ItemCarrito>
   return CarritoNotifier();
 });
 
-// ✅ NUEVO: Provider para obtener un pedido específico desde Firestore
-final pedidoPorIdProvider = StreamProvider.family<Map<String, dynamic>?, String>((ref, pedidoId) {
+// ✅ NUEVO: Provider para obtener un pedido específico desde Firestore (acepta null)
+final pedidoPorIdProvider = StreamProvider.family<Map<String, dynamic>?, String?>((ref, pedidoId) {
+  if (pedidoId == null) return Stream.value(null);
   return FirebaseFirestore.instance
       .collection('pedido')
       .doc(pedidoId)
@@ -196,36 +198,101 @@ final pedidoConfirmadoProvider = Provider.family<bool, String?>((ref, pedidoId) 
   );
 });
 
-// Provider para obtener estadísticas de pedidos por estado (ventana reciente).
-final pedidosStatsProvider = StreamProvider<Map<String, int>>((ref) {
-  final lower = DateTime.now().subtract(const Duration(days: 30));
-  return FirebaseFirestore.instance
-      .collection('pedido')
-      .where(
-        'createdAt',
-        isGreaterThanOrEqualTo: Timestamp.fromDate(lower),
-      )
-      .snapshots()
-      .map((snapshot) {
-    final Map<String, int> stats = {
-      'pendiente': 0,
-      'preparando': 0,
-      'en_preparacion': 0,
-      'terminado': 0,
-      'pagado': 0,
-      'entregado': 0,
-      'cancelado': 0,
-    };
+/// UID del perfil con rol mesero, o null si no aplica.
+Stream<String?> _meseroActiveUidStream() {
+  return FirebaseAuth.instance.authStateChanges().asyncExpand((authUser) {
+    if (authUser == null) return Stream.value(null);
+    return FirebaseFirestore.instance
+        .collection('usuario')
+        .doc(authUser.uid)
+        .snapshots()
+        .map((snap) {
+      if (!snap.exists) return null;
+      final rol = (snap.data()?['rol'] ?? '').toString().toLowerCase();
+      return rol == 'mesero' ? authUser.uid : null;
+    });
+  });
+}
 
-    for (final doc in snapshot.docs) {
-      final data = doc.data();
-      final status = (data['status'] ?? 'pendiente').toString().toLowerCase();
+/// Pedidos del mesero en sesión (últimos 7 días): seguimiento, cobros, domicilio, etc.
+final meseroPedidosStreamProvider = StreamProvider<List<Pedido>>((ref) {
+  return _meseroActiveUidStream().asyncExpand((uid) {
+    if (uid == null) return Stream.value(const <Pedido>[]);
+    final lower = Timestamp.fromDate(
+      DateTime.now().subtract(const Duration(days: 7)),
+    );
+    return FirebaseFirestore.instance
+        .collection('pedido')
+        .where('meseroId', isEqualTo: uid)
+        .where('createdAt', isGreaterThanOrEqualTo: lower)
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((snapshot) {
+      final list = <Pedido>[];
+      for (final doc in snapshot.docs) {
+        try {
+          list.add(Pedido.fromJson({...doc.data(), 'id': doc.id}));
+        } catch (e, st) {
+          developer.log(
+            'meseroPedidosStreamProvider: parse ${doc.id}',
+            error: e,
+            stackTrace: st,
+          );
+        }
+      }
+      return list;
+    });
+  });
+});
 
-      if (stats.containsKey(status)) {
+/// Mismas claves que [pedidoStatsProvider] en cocina, solo para pedidos del mesero.
+final meseroPedidoStatsProvider = Provider<AsyncValue<Map<String, int>>>((ref) {
+  final async = ref.watch(meseroPedidosStreamProvider);
+  return async.when(
+    data: (pedidos) {
+      final stats = <String, int>{
+        PedidoStatus.nuevo: 0,
+        PedidoStatus.pendiente: 0,
+        PedidoStatus.preparando: 0,
+        PedidoStatus.terminado: 0,
+        PedidoStatus.entregado: 0,
+        PedidoStatus.pagado: 0,
+        PedidoStatus.cancelado: 0,
+      };
+      for (final pedido in pedidos) {
+        var status = pedido.status;
+        if (status == 'en_preparacion' ||
+            status == 'preparacion' ||
+            status == 'preparando') {
+          status = PedidoStatus.preparando;
+        } else if (status == 'listo' || status == 'terminado') {
+          status = PedidoStatus.terminado;
+        }
         stats[status] = (stats[status] ?? 0) + 1;
       }
-    }
+      return AsyncValue.data(stats);
+    },
+    loading: () => const AsyncValue.loading(),
+    error: (e, st) => AsyncValue.error(e, st),
+  );
+});
 
-    return stats;
+/// Documentos de pedido del mesero (90 días) para historial y contadores de pestañas.
+final meseroHistorialPedidosDocsProvider =
+    StreamProvider<List<QueryDocumentSnapshot<Map<String, dynamic>>>>((ref) {
+  return _meseroActiveUidStream().asyncExpand((uid) {
+    if (uid == null) {
+      return Stream.value(const <QueryDocumentSnapshot<Map<String, dynamic>>>[]);
+    }
+    final lower = Timestamp.fromDate(
+      DateTime.now().subtract(const Duration(days: 365)),
+    );
+    return FirebaseFirestore.instance
+        .collection('pedido')
+        .where('meseroId', isEqualTo: uid)
+        .where('createdAt', isGreaterThanOrEqualTo: lower)
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map((s) => s.docs);
   });
 });

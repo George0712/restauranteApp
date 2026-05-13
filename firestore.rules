@@ -1,44 +1,73 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    
+    function isAuth() {
+      return request.auth != null;
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/usuario/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isAuth() && getUserData().rol == 'admin';
+    }
+
     // Reglas para la colección de mesas
     match /mesas/{document=**} {
-      allow read, write: if request.auth != null;
+      allow read: if isAuth();
+      allow write: if isAuth();
     }
     
+    // Alias → email solo para pantalla de login (sin PII extra)
+    match /login_username/{usernameKey} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
     // Reglas para usuarios
-    match /usuario/{document=**} {
-      allow read, write: if request.auth != null;
+    match /usuario/{document} {
+      allow read: if isAuth();
+      allow write: if isAdmin() || request.auth.uid == document;
     }
     
-    // Reglas para productos
+    // Reglas para catálogo (solo admin puede editar)
     match /producto/{document=**} {
-      allow read, write: if request.auth != null;
+      allow read: if isAuth();
+      allow write: if isAdmin();
     }
     
-    // Reglas para categorías
     match /categoria/{document=**} {
-      allow read, write: if request.auth != null;
+      allow read: if isAuth();
+      allow write: if isAdmin();
     }
     
-    // Reglas para adicionales
     match /adicional/{document=**} {
-      allow read, write: if request.auth != null;
+      allow read: if isAuth();
+      allow write: if isAdmin();
     }
     
-    // Reglas para combos
     match /combo/{document=**} {
-      allow read, write: if request.auth != null;
+      allow read: if isAuth();
+      allow write: if isAdmin();
     }
     
-    // Reglas para pedidos
+    // Reglas para operaciones (todos pueden acceder por ahora)
     match /pedido/{document=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isAuth();
     }
     
-    // Reglas para órdenes
     match /orden/{document=**} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isAuth();
+    }
+
+    match /turno/{document=**} {
+      allow read, write: if isAuth();
+    }
+
+    match /incidencia/{document=**} {
+      allow read, write: if isAuth();
     }
   }
 }

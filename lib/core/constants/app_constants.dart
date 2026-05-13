@@ -1,7 +1,10 @@
 class AppConstants {
   //user
   static final RegExp usernameRegex = RegExp(r'^.{3,20}$');
-  static final RegExp emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[a-zA-Z]{2,}$');
+  /// Incluye caracteres habituales (p. ej. + en alias) para no tratar un correo
+  /// válido como "nombre de usuario" y fallar en [login_username].
+  static final RegExp emailRegex =
+      RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
   static final RegExp passwordRegex = RegExp(r'^(?=.*[A-Za-z])(?=.*\d)[A-Za-z\d@$!%*?&]{6,}$');
 
   static final RegExp nameRegex = RegExp(r'^[A-Za-zÀ-ÖØ-öø-ÿ0-9\s]{3,}$');

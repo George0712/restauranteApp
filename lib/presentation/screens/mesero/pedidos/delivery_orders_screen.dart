@@ -1,4 +1,4 @@
-﻿import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:restaurante_app/core/helpers/snackbar_helper.dart';
 import 'package:restaurante_app/data/models/pedido.dart';
-import 'package:restaurante_app/presentation/providers/cocina/cocina_provider.dart';
+import 'package:restaurante_app/presentation/providers/mesero/pedidos_provider.dart';
 import 'package:restaurante_app/presentation/providers/login/auth_service.dart';
 import 'package:restaurante_app/presentation/widgets/search_text.dart';
 import 'package:uuid/uuid.dart';
@@ -45,7 +45,7 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
   @override
   Widget build(BuildContext context) {
     final bool isTablet = MediaQuery.of(context).size.width > 900;
-    final pedidosAsync = ref.watch(pedidosStreamProvider);
+    final pedidosAsync = ref.watch(meseroPedidosStreamProvider);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -80,16 +80,18 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
         ),
         body: Stack(
           children: [
-            Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    Color(0xFF0F0F23),
-                    Color(0xFF1A1A2E),
-                    Color(0xFF16213E),
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+            Positioned.fill(
+              child: Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Color(0xFF0F0F23),
+                      Color(0xFF1A1A2E),
+                      Color(0xFF16213E),
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
                 ),
               ),
             ),
@@ -167,7 +169,7 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
                                         _statusColors[pedido.status.toLowerCase()] ??
                                             const Color(0xFF6366F1);
                                     final lowerStatus = pedido.status.toLowerCase();
-                                    final isProcessing = _processingOrders.contains(pedido.id);
+                                    final isProcessing = _processingOrders.contains(pedido.id.value);
                                     final canCancel = lowerStatus == 'nuevo' ||
                                         lowerStatus == 'pendiente' ||
                                         lowerStatus == 'preparando';
@@ -247,7 +249,7 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
       if (search.isEmpty) return true;
 
       final fields = <String?>[
-        pedido.id,
+        pedido.id.value,
         pedido.tableNumber,
         pedido.cliente,
         pedido.clienteNombre,
@@ -368,15 +370,15 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
 
     if (!mounted || data == null) return;
 
-    // Crear un ID único para el pedido (igual que las órdenes de mesa)
+    // Crear un ID �nico para el pedido (igual que las �rdenes de mesa)
     final pedidoId = const Uuid().v4();
 
-    // Navegar a selección de productos con datos del cliente
+    // Navegar a selecci�n de productos con datos del cliente
     _goToDeliveryProductSelection(pedidoId, data);
   }
 
   void _goToDeliveryProductSelection(String pedidoId, DeliveryCustomerData data) async {
-    // Crear pedido vacío en Firestore
+    // Crear pedido vac�o en Firestore
     setState(() => _creatingOrder = true);
 
     try {
@@ -406,7 +408,7 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
         'createdAt': timestamp,
         'updatedAt': timestamp,
         'meseroId': user.uid,
-        'meseroNombre': '${user.nombre} ${user.apellidos}'.trim(),
+        'meseroNombre': user.meseroNombreParaPedido(),
       };
 
       await FirebaseFirestore.instance.collection('pedido').doc(pedidoId).set(payload);
@@ -439,7 +441,7 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
   }
 
   void _goToDeliveryOrder(Pedido pedido) {
-    // Mostrar panel de gestión unificado para todos los estados
+    // Mostrar panel de gesti�n unificado para todos los estados
     _showOrderManagementSheet(pedido);
   }
 
@@ -481,7 +483,7 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
             ),
             // Title
             Text(
-              'Gestionar Pedido #${pedido.id.substring(0, 6).toUpperCase()}',
+              'Gestionar Pedido #${pedido.id.value.substring(0, 6).toUpperCase()}',
               style: const TextStyle(
                 color: Colors.white,
                 fontSize: 20,
@@ -540,36 +542,36 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
                     icon: Icons.payments_outlined,
                     label: 'Total',
                     value: NumberFormat.currency(locale: 'es_CO', symbol: r'$', decimalDigits: 0)
-                        .format(pedido.total),
+                        .format(pedido.total.value),
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 24),
+            // Payment Action (available if not paid and not cancelled)
+            if (lowerStatus != 'cancelado' && !pedido.pagado) ...[
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    _processPayment(pedido);
+                  },
+                  icon: const Icon(Icons.payments_rounded),
+                  label: const Text('Procesar pago'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF8B5CF6),
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+
             // Management actions
             // Actions for ACTIVE orders (nuevo, pendiente, preparando)
             if (isActive) ...[
-              // Process payment
-              if (!pedido.pagado) ...[
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: () {
-                      Navigator.pop(context);
-                      _processPayment(pedido);
-                    },
-                    icon: const Icon(Icons.payments_rounded),
-                    label: const Text('Procesar pago'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF8B5CF6),
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-              ],
-
               // Mark as ready (only for preparando)
               if (lowerStatus == 'preparando') ...[
                 SizedBox(
@@ -860,9 +862,9 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
 
   void _openWhatsApp(Pedido pedido) {
     // final phone = pedido.clienteTelefono?.replaceAll(RegExp(r'[^\d]'), '') ?? '';
-    // final orderNumber = pedido.id.substring(0, 6).toUpperCase();
+    // final orderNumber = pedido.id.value.substring(0, 6).toUpperCase();
     // final message = Uri.encodeComponent(
-    //   'Hola! Tu pedido #$orderNumber está siendo preparado. Te avisaremos cuando esté en camino.',
+    //   'Hola! Tu pedido #$orderNumber est� siendo preparado. Te avisaremos cuando est� en camino.',
     // );
     // final url = 'https://wa.me/57$phone?text=$message';
 
@@ -876,7 +878,7 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (context) => _DeliveryPaymentSheet(pedidoId: pedido.id),
+      builder: (context) => _DeliveryPaymentSheet(pedidoId: pedido.id.value),
     );
 
     if (result == true && mounted) {
@@ -885,11 +887,11 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
   }
 
   Future<void> _markAsReady(Pedido pedido) async {
-    if (_processingOrders.contains(pedido.id)) return;
+    if (_processingOrders.contains(pedido.id.value)) return;
 
     final confirmed = await _confirmAction(
       title: 'Marcar como listo',
-      message: '¿El pedido está completo y listo para ser enviado? Se notificará al cliente.',
+      message: 'El pedido está completo y listo para ser enviado? Se notificará al cliente.',
       confirmLabel: 'Marcar como listo',
       confirmColor: const Color(0xFF22C55E),
     );
@@ -897,11 +899,11 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
     if (confirmed != true) return;
 
     setState(() {
-      _processingOrders.add(pedido.id);
+      _processingOrders.add(pedido.id.value);
     });
 
     try {
-      await FirebaseFirestore.instance.collection('pedido').doc(pedido.id).update({
+      await FirebaseFirestore.instance.collection('pedido').doc(pedido.id.value).update({
         'status': 'terminado',
         'updatedAt': FieldValue.serverTimestamp(),
       });
@@ -910,21 +912,21 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
     } finally {
       if (mounted) {
         setState(() {
-          _processingOrders.remove(pedido.id);
+          _processingOrders.remove(pedido.id.value);
         });
       }
     }
   }
 
   Future<void> _markAsDelivered(Pedido pedido) async {
-    if (_processingOrders.contains(pedido.id)) return;
+    if (_processingOrders.contains(pedido.id.value)) return;
 
     setState(() {
-      _processingOrders.add(pedido.id);
+      _processingOrders.add(pedido.id.value);
     });
 
     try {
-      await FirebaseFirestore.instance.collection('pedido').doc(pedido.id).update({
+      await FirebaseFirestore.instance.collection('pedido').doc(pedido.id.value).update({
         'status': 'entregado',
         'updatedAt': FieldValue.serverTimestamp(),
         'deliveredAt': FieldValue.serverTimestamp(),
@@ -934,7 +936,7 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
     } finally {
       if (mounted) {
         setState(() {
-          _processingOrders.remove(pedido.id);
+          _processingOrders.remove(pedido.id.value);
         });
       }
     }
@@ -983,7 +985,7 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Pedido #${pedido.id.substring(0, 6).toUpperCase()}',
+              'Pedido #${pedido.id.value.substring(0, 6).toUpperCase()}',
               style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.7),
                 fontSize: 14,
@@ -1061,7 +1063,7 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
                           locale: 'es_CO',
                           symbol: r'$',
                           decimalDigits: 0,
-                        ).format(item.precio * item.cantidad),
+                        ).format(item.precio.value * item.cantidad),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 14,
@@ -1098,7 +1100,7 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
                         locale: 'es_CO',
                         symbol: r'$',
                         decimalDigits: 0,
-                      ).format(pedido.total),
+                      ).format(pedido.total.value),
                       style: const TextStyle(
                         color: Color(0xFF22C55E),
                         fontSize: 18,
@@ -1129,22 +1131,22 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
   }
 
   Future<void> _cancelOrder(Pedido pedido) async {
-    if (_processingOrders.contains(pedido.id)) return;
+    if (_processingOrders.contains(pedido.id.value)) return;
     final confirmed = await _confirmAction(
       title: 'Cancelar pedido',
       message:
-          'Deseas cancelar el pedido #${pedido.id.substring(0, 6).toUpperCase()}? El equipo de cocina sera notificado.',
+          'Deseas cancelar el pedido #${pedido.id.value.substring(0, 6).toUpperCase()}? El equipo de cocina sera notificado.',
       confirmLabel: 'Cancelar pedido',
       confirmColor: const Color(0xFFEF4444),
     );
     if (confirmed != true) return;
 
     setState(() {
-      _processingOrders.add(pedido.id);
+      _processingOrders.add(pedido.id.value);
     });
 
     try {
-      await FirebaseFirestore.instance.collection('pedido').doc(pedido.id).update({
+      await FirebaseFirestore.instance.collection('pedido').doc(pedido.id.value).update({
         'status': 'cancelado',
         'cancelledAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
@@ -1155,30 +1157,30 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
     } finally {
       if (mounted) {
         setState(() {
-          _processingOrders.remove(pedido.id);
+          _processingOrders.remove(pedido.id.value);
         });
       }
     }
   }
 
   Future<void> _deleteOrder(Pedido pedido) async {
-    if (_processingOrders.contains(pedido.id)) return;
+    if (_processingOrders.contains(pedido.id.value)) return;
 
     final confirmed = await _confirmAction(
       title: 'Eliminar pedido',
       message:
-          'Eliminar definitivamente el pedido #${pedido.id.substring(0, 6).toUpperCase()}? No podras recuperarlo.',
+          'Eliminar definitivamente el pedido #${pedido.id.value.substring(0, 6).toUpperCase()}? No podras recuperarlo.',
       confirmLabel: 'Eliminar',
       confirmColor: const Color(0xFFDC2626),
     );
     if (confirmed != true) return;
 
     setState(() {
-      _processingOrders.add(pedido.id);
+      _processingOrders.add(pedido.id.value);
     });
 
     try {
-      final docRef = FirebaseFirestore.instance.collection('pedido').doc(pedido.id);
+      final docRef = FirebaseFirestore.instance.collection('pedido').doc(pedido.id.value);
       final tickets = await docRef.collection('tickets').get();
       for (final ticket in tickets.docs) {
         await ticket.reference.delete();
@@ -1189,7 +1191,7 @@ class _DeliveryOrdersScreenState extends ConsumerState<DeliveryOrdersScreen> {
     } finally {
       if (mounted) {
         setState(() {
-          _processingOrders.remove(pedido.id);
+          _processingOrders.remove(pedido.id.value);
         });
       }
     }
@@ -1422,7 +1424,7 @@ class _DeliveryOrderCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      'Pedido #${pedido.id.substring(0, 6).toUpperCase()}',
+                      'Pedido #${pedido.id.value.substring(0, 6).toUpperCase()}',
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 18,
@@ -1463,7 +1465,7 @@ class _DeliveryOrderCard extends StatelessWidget {
                     _Tag(
                       icon: Icons.payments_outlined,
                       label: NumberFormat.currency(locale: 'es_CO', symbol: r'$', decimalDigits: 0)
-                          .format(pedido.total),
+                          .format(pedido.total.value),
                     ),
                     _Tag(icon: Icons.schedule_rounded, label: elapsed),
                   ],

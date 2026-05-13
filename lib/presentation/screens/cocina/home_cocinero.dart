@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
@@ -380,7 +380,7 @@ class _CardStackViewState extends ConsumerState<_CardStackView> {
             return Padding(
               padding: const EdgeInsets.fromLTRB(8, 16, 8, 16),
               child: Hero(
-                tag: 'pedido_${pedido.id}',
+                tag: 'pedido_${pedido.id.value}',
                 child: PedidoCard(pedido: pedido),
               ),
             );
@@ -505,9 +505,9 @@ class _PendingOrdersTabState extends ConsumerState<_PendingOrdersTab> {
       pendingOrders.whenData((orders) {
         if (mounted) {
           setState(() {
-            _knownOrderIds = orders.map((p) => p.id).toSet();
+            _knownOrderIds = orders.map((p) => p.id.value).toSet();
             _orderItemCounts = {
-              for (var order in orders) order.id: order.items.length
+              for (var order in orders) order.id.value: order.items.length
             };
           });
         }
@@ -518,7 +518,7 @@ class _PendingOrdersTabState extends ConsumerState<_PendingOrdersTab> {
   void _checkForNewOrders(List<Pedido> currentOrders) {
     if (currentOrders.isEmpty) return;
 
-    final currentIds = currentOrders.map((p) => p.id).toSet();
+    final currentIds = currentOrders.map((p) => p.id.value).toSet();
     final now = DateTime.now();
 
     // Solo verificar si ya tenemos IDs conocidos (evita notificación en primera carga)
@@ -528,7 +528,7 @@ class _PendingOrdersTabState extends ConsumerState<_PendingOrdersTab> {
 
       if (newOrderIds.isNotEmpty) {
         for (final orderId in newOrderIds) {
-          final newOrder = currentOrders.firstWhere((p) => p.id == orderId);
+          final newOrder = currentOrders.firstWhere((p) => p.id.value == orderId);
           
           // Solo notificar si el pedido fue creado recientemente (últimos 5 minutos)
           // Esto evita notificar pedidos antiguos que aparecen por primera vez
@@ -536,22 +536,20 @@ class _PendingOrdersTabState extends ConsumerState<_PendingOrdersTab> {
           if (createdAt != null) {
             final timeDiff = now.difference(createdAt);
             if (timeDiff.inMinutes <= 5 && newOrder.status == 'pendiente') {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) {
-                  ref.read(newOrderNotificationProvider.notifier).state =
-                      OrderNotification(
-                    message: 'Pedido #${newOrder.id.substring(0, 8).toUpperCase()}',
-                    timestamp: DateTime.now().millisecondsSinceEpoch,
-                  );
+              if (mounted) {
+                ref.read(newOrderNotificationProvider.notifier).state =
+                    OrderNotification(
+                  message: 'Pedido #${newOrder.id.short.toUpperCase()}',
+                  timestamp: DateTime.now().millisecondsSinceEpoch,
+                );
 
-                  // Auto-limpiar después de 3.5 segundos
-                  Future.delayed(const Duration(milliseconds: 3500), () {
-                    if (mounted) {
-                      ref.read(newOrderNotificationProvider.notifier).state = null;
-                    }
-                  });
-                }
-              });
+                // Auto-limpiar después de 3.5 segundos
+                Future.delayed(const Duration(milliseconds: 3500), () {
+                  if (mounted) {
+                    ref.read(newOrderNotificationProvider.notifier).state = null;
+                  }
+                });
+              }
             }
           }
         }
@@ -559,7 +557,7 @@ class _PendingOrdersTabState extends ConsumerState<_PendingOrdersTab> {
 
       // Detectar pedidos MODIFICADOS (cambió la cantidad de items)
       for (final order in currentOrders) {
-        final orderId = order.id;
+        final orderId = order.id.value;
         final currentItemCount = order.items.length;
         final previousItemCount = _orderItemCounts[orderId];
 
@@ -575,30 +573,28 @@ class _PendingOrdersTabState extends ConsumerState<_PendingOrdersTab> {
           if (currentItemCount > previousItemCount) {
             final itemsAdded = currentItemCount - previousItemCount;
             notificationMessage =
-                'Pedido #${orderId.substring(0, 8).toUpperCase()} modificado (+$itemsAdded productos)';
+                'Pedido #${order.id.short.toUpperCase()} modificado (+$itemsAdded productos)';
           } else {
             final itemsRemoved = previousItemCount - currentItemCount;
             notificationMessage =
-                'Pedido #${orderId.substring(0, 8).toUpperCase()} modificado (-$itemsRemoved productos)';
+                'Pedido #${order.id.short.toUpperCase()} modificado (-$itemsRemoved productos)';
           }
 
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) {
-              ref.read(updatedOrderNotificationProvider.notifier).state =
-                  OrderNotification(
-                message: notificationMessage,
-                timestamp: DateTime.now().millisecondsSinceEpoch,
-              );
+          if (mounted) {
+            ref.read(updatedOrderNotificationProvider.notifier).state =
+                OrderNotification(
+              message: notificationMessage,
+              timestamp: DateTime.now().millisecondsSinceEpoch,
+            );
 
-              // Auto-limpiar después de 3.5 segundos
-              Future.delayed(const Duration(milliseconds: 3500), () {
-                if (mounted) {
-                  ref.read(updatedOrderNotificationProvider.notifier).state =
-                      null;
-                }
-              });
-            }
-          });
+            // Auto-limpiar después de 3.5 segundos
+            Future.delayed(const Duration(milliseconds: 3500), () {
+              if (mounted) {
+                ref.read(updatedOrderNotificationProvider.notifier).state =
+                    null;
+              }
+            });
+          }
         }
       }
     }
@@ -606,18 +602,22 @@ class _PendingOrdersTabState extends ConsumerState<_PendingOrdersTab> {
     // Actualizar IDs conocidos y conteo de items
     _knownOrderIds = currentIds;
     _orderItemCounts = {
-      for (var order in currentOrders) order.id: order.items.length
+      for (var order in currentOrders) order.id.value: order.items.length
     };
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AsyncValue<List<Pedido>>>(pendingPedidosProvider, (previous, next) {
+      if (next is AsyncData && next.value != null) {
+        _checkForNewOrders(next.value!);
+      }
+    });
+
     final pendingOrdersAsync = ref.watch(pendingPedidosProvider);
 
     return pendingOrdersAsync.when(
       data: (pedidos) {
-        // Verificar nuevos pedidos
-        _checkForNewOrders(pedidos);
 
         if (pedidos.isEmpty) {
           return const _EmptyState(

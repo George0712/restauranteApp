@@ -1,4 +1,4 @@
-﻿// ignore_for_file: unreachable_switch_default
+// ignore_for_file: unreachable_switch_default
 
 import "package:flutter/material.dart";
 

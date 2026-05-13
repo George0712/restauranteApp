@@ -125,7 +125,7 @@ class RegisterProductoController {
   Future<String?> registrarProducto(
     WidgetRef ref, {
     required String nombre,
-    required double precio,
+    required MoneyAmount precio,
     required int tiempoPreparacion,
     required String ingredientes,
     required String categoria,
@@ -164,7 +164,7 @@ class RegisterProductoController {
 
       final productoData = {
         'name': nombre,
-        'price': precio,
+        'price': precio.value,
         'time': tiempoPreparacion,
         'ingredients': ingredientes,
         'category': categoria,
@@ -275,7 +275,7 @@ class RegisterAdditionalController {
 
   void initializeForEditing(AdditionalModel additional) {
     nameController.text = additional.name;
-    priceController.text = additional.price.toString();
+    priceController.text = additional.price.value.toString();
     _disponible = additional.disponible;
   }
 
@@ -289,7 +289,7 @@ class RegisterAdditionalController {
   Future<String?> registrarAdditional(WidgetRef ref, {
     required String name,
     required bool disponible,
-    required double price,
+    required MoneyAmount price,
     String? photo,
   }) async {
     try {
@@ -311,7 +311,7 @@ class RegisterAdditionalController {
   Future<String?> actualizarAdditional(WidgetRef ref, {
     required String id,
     required String name,
-    required double price,
+    required MoneyAmount price,
     required bool disponible,
     String? photo,
   }) async {
@@ -320,7 +320,7 @@ class RegisterAdditionalController {
       await docRef.update({
         'name': name,
         'disponible': disponible,
-        'price': price,
+        'price': price.value,
         if (photo != null) 'photo': photo,
       });
       return null;
@@ -399,7 +399,7 @@ class RegisterComboController extends StateNotifier<void> {
   Future<String?> registrarCombo(
     WidgetRef ref, {
     required String nombre,
-    required double precio,
+    required MoneyAmount precio,
     required int tiempoPreparacion,
     required List<ProductModel> productos,
     required String? disponible,
@@ -479,7 +479,7 @@ class ComboManagementController {
   Future<String?> updateCombo({
     required String comboId,
     required String nombre,
-    required double precio,
+    required MoneyAmount precio,
     required int tiempoPreparacion,
     required List<ProductModel> productos,
     required bool disponible,
@@ -489,7 +489,7 @@ class ComboManagementController {
       final db = FirebaseFirestore.instance;
       await db.collection('combo').doc(comboId).update({
         'name': nombre,
-        'price': precio,
+        'price': precio.value,
         'timePreparation': tiempoPreparacion,
         'products': productos.map((p) => p.toMap()).toList(),
         'disponible': disponible,
@@ -520,7 +520,7 @@ class EditProductController {
   // Cargar datos del producto en los controladores
   void loadProductData(ProductModel producto) {
     nombreController.text = producto.name;
-    precioController.text = producto.price.toString();
+    precioController.text = producto.price.value.toString();
     tiempoPreparacionController.text = producto.tiempoPreparacion.toString();
     ingredientesController.text = producto.ingredientes;
   }
@@ -548,7 +548,7 @@ class EditProductController {
     WidgetRef ref, {
     required String productId,
     required String nombre,
-    required double precio,
+    required MoneyAmount precio,
     required int tiempoPreparacion,
     required String ingredientes,
     required String categoria,
@@ -588,7 +588,7 @@ class EditProductController {
 
       final productoData = {
         'name': nombre,
-        'price': precio,
+        'price': precio.value,
         'time': tiempoPreparacion,
         'ingredients': ingredientes,
         'categoryId': categoria,
@@ -658,7 +658,7 @@ class EditComboController extends StateNotifier<void> {
   // Cargar datos del combo en los controladores
   void loadComboData(ComboModel combo) {
     nombreController.text = combo.name;
-    precioController.text = combo.price.toString();
+    precioController.text = combo.price.value.toString();
     tiempoPreparacionController.text = combo.timePreparation.toString();
     setProducts(combo.products);
   }
@@ -685,7 +685,7 @@ class EditComboController extends StateNotifier<void> {
     WidgetRef ref, {
     required String comboId,
     required String nombre,
-    required double precio,
+    required MoneyAmount precio,
     required int tiempoPreparacion,
     required List<ProductModel> productos,
     required bool disponible,
@@ -724,7 +724,7 @@ class EditComboController extends StateNotifier<void> {
 
       final comboData = {
         'name': nombre,
-        'price': precio,
+        'price': precio.value,
         'timePreparation': tiempoPreparacion,
         'products': productos.map((p) => p.toMap()).toList(),
         'disponible': disponible,

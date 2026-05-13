@@ -22,12 +22,8 @@ class CarritoController {
   double calcularTotal() {
     final carrito = ref.read(carritoProvider);
     return carrito.fold<double>(0, (sum, item) {
-      final precioBase = item.precioUnitario * item.cantidad;
-      final precioAdicionales = item.adicionales?.fold<double>(
-        0,
-        (sum, adicional) => sum + (adicional.price * item.cantidad),
-      ) ?? 0;
-      return sum + precioBase + precioAdicionales;
+      final totalItem = item.subtotal;
+      return sum + totalItem.value;
     });
   }
 

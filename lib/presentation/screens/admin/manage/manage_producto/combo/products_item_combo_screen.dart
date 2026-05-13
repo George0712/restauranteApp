@@ -382,7 +382,7 @@ class _State extends ConsumerState<ProductsItemComboScreen> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 subtitle: Text(
-                                  '\$${product.price.toStringAsFixed(0).replaceAllMapped(
+                                  '\$${product.price.toString().replaceAllMapped(
                                         RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
                                         (Match m) => '${m[1]}.',
                                       )}',

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:restaurante_app/core/helpers/snackbar_helper.dart';
+import 'package:restaurante_app/presentation/providers/admin/admin_provider.dart';
 import 'package:restaurante_app/presentation/providers/login/auth_service.dart';
 
 class SettingsUserScreen extends ConsumerWidget {
@@ -65,7 +66,7 @@ class SettingsUserScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                '${user.nombre} ${user.apellidos}',
+                user.nombre.isEmpty && user.apellidos.isEmpty ? user.username : '${user.nombre} ${user.apellidos}',
                 style: const TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
@@ -113,6 +114,30 @@ class SettingsUserScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
                 ],
+
+               /*  _customTile(
+                  icon: Icons.sync_alt,
+                  label: 'Reparar inicio de sesión con usuario',
+                  onTap: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    final err = await ref
+                        .read(registerUserControllerProvider)
+                        .rebuildLoginUsernameIndex();
+                    if (!context.mounted) return;
+                    if (err == null) {
+                      messenger.showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Listo: ya pueden iniciar sesión con nombre de usuario.',
+                          ),
+                        ),
+                      );
+                    } else {
+                      SnackbarHelper.showError(err);
+                    }
+                  },
+                ),
+                const SizedBox(height: 12), */
               ],
               _customTile(
                 icon: Icons.logout,

@@ -46,8 +46,7 @@ class _CreateItemAdditionalScreenState
     if (widget.additional != null) {
       // Modo edición: inicializar campos
       controller.nameController.text = widget.additional!.name;
-      controller.priceController.text =
-          widget.additional!.price.toStringAsFixed(0);
+      controller.priceController.text = widget.additional!.price.toString();
       isAvailable = widget.additional!.disponible;
     }
   }
@@ -359,9 +358,9 @@ class _CreateItemAdditionalScreenState
                                       ref,
                                       name:
                                           controller.nameController.text.trim(),
-                                      price: double.parse(controller
+                                      price: MoneyAmount(double.parse(controller
                                           .priceController.text
-                                          .trim()),
+                                          .trim())),
                                       disponible: isAvailable!,
                                     );
                                   } else {
@@ -371,9 +370,9 @@ class _CreateItemAdditionalScreenState
                                       id: widget.additional!.id,
                                       name:
                                           controller.nameController.text.trim(),
-                                      price: double.parse(controller
+                                      price: MoneyAmount(double.parse(controller
                                           .priceController.text
-                                          .trim()),
+                                          .trim())),
                                       disponible: isAvailable!,
                                     );
                                   }

@@ -32,7 +32,7 @@ Order _pedidoToOrder(Pedido p) {
     return OrderItem(
       productId: i.productId ?? i.id,
       name: i.nombre,
-      price: i.precio.round(),
+      price: i.precio.value.round(),
       quantity: i.cantidad,
       meseroId: p.meseroId ?? '',
       notes: i.notas,
@@ -43,16 +43,16 @@ Order _pedidoToOrder(Pedido p) {
   }).toList();
 
   return Order(
-    id: p.id,
+    id: p.id.value,
     mode: p.mode,
-    tableNumber: p.tableNumber ?? p.mesaId?.toString(),
+    tableNumber: p.tableNumber ?? p.mesaId.value.toString(),
     customerName: p.clienteNombre ?? p.cliente,
     address: p.clienteDireccion,
     phone: p.clienteTelefono,
     items: items,
-    subtotal: p.subtotal.round(),
+    subtotal: p.subtotal.value.round(),
     discount: 0,
-    total: p.total.round(),
+    total: p.total.value.round(),
     createdAt: Timestamp.fromDate(created),
     status: p.status,
     updatedAt: p.updatedAt != null ? Timestamp.fromDate(p.updatedAt!) : null,

@@ -227,12 +227,12 @@ class _HomeAdminScreenState extends ConsumerState<HomeAdminScreen> {
           ),
           const SizedBox(height: 16),
 
-          // 1. VENTAS TOTALES - Métrica más importante
+          // 1. VENTAS TOTALES - M�trica m�s importante
           _buildTopMetric(isTablet),
 
           const SizedBox(height: 24),
 
-          // 2. MÉTRICAS DEL DÍA - Alta prioridad
+          // 2. M�TRICAS DEL D�A - Alta prioridad
           const Text(
             'Rendimiento de Hoy',
             style: TextStyle(
@@ -247,7 +247,7 @@ class _HomeAdminScreenState extends ConsumerState<HomeAdminScreen> {
 
           const SizedBox(height: 28),
 
-          // 3. ANALÍTICA VISUAL - Media prioridad
+          // 3. ANAL�TICA VISUAL - Media prioridad
           const Text(
             'Análisis y Tendencias',
             style: TextStyle(
@@ -262,9 +262,9 @@ class _HomeAdminScreenState extends ConsumerState<HomeAdminScreen> {
 
           const SizedBox(height: 28),
 
-          // 4. ESTADÍSTICAS GENERALES - Baja prioridad
+          // 4. ESTADISTICAS GENERALES - Baja prioridad
           const Text(
-            'Estadísticas Generales',
+            'Estadisticas Generales',
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
@@ -358,7 +358,7 @@ class _HomeAdminScreenState extends ConsumerState<HomeAdminScreen> {
     );
   }
 
-  // Estadísticas generales (Usuarios y Productos)
+  // Estadisticas generales (Usuarios y Productos)
   Widget _buildGeneralStats(bool isTablet) {
     return Row(
       children: [
@@ -478,7 +478,7 @@ class _HomeAdminScreenState extends ConsumerState<HomeAdminScreen> {
               width: width,
               child: _buildAsyncChartCard<List<OrderStatusMetric>>(
                 asyncValue: statusSummaryAsync,
-                title: 'Estado de órdenes',
+                title: 'Estado de ordenes',
                 subtitle: 'Distribución actual',
                 icon: Icons.bar_chart_rounded,
                 color: const Color(0xFF22D3EE),

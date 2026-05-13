@@ -214,7 +214,7 @@ class ComboDetailScreen extends ConsumerWidget {
                                   ],
                                 ),
                                 child: Text(
-                                  '\$${combo.price.toStringAsFixed(0).replaceAllMapped(
+                                  '\$${combo.price.toString().replaceAllMapped(
                                         RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
                                         (Match m) => '${m[1]}.',
                                       )}',

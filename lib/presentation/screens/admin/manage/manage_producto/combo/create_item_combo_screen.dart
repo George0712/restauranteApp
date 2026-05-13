@@ -8,6 +8,7 @@ import 'package:iconify_flutter/icons/bi.dart';
 import 'package:restaurante_app/core/constants/app_constants.dart';
 import 'package:restaurante_app/core/constants/app_strings.dart';
 import 'package:restaurante_app/core/helpers/snackbar_helper.dart';
+import 'package:restaurante_app/core/value_objects/value_objects.dart';
 import 'package:restaurante_app/presentation/providers/admin/admin_provider.dart';
 import 'package:restaurante_app/presentation/providers/admin/permission_service.dart';
 import 'package:restaurante_app/presentation/providers/images/cloudinary_service.dart';
@@ -280,7 +281,7 @@ class _CreateItemComboScreenState extends ConsumerState<CreateItemComboScreen> {
           ref,
           comboId: widget.comboId!,
           nombre: editComboController.nombreController.text.trim(),
-          precio: double.parse(editComboController.precioController.text.trim()),
+          precio: MoneyAmount(double.parse(editComboController.precioController.text.trim())),
           tiempoPreparacion: int.parse(editComboController.tiempoPreparacionController.text.trim()),
           productos: selectedProducts,
           disponible: isAvailable ?? true,
@@ -315,7 +316,7 @@ class _CreateItemComboScreenState extends ConsumerState<CreateItemComboScreen> {
         final error = await registerComboController.registrarCombo(
           ref,
           nombre: registerComboController.nombreController.text.trim(),
-          precio: double.parse(registerComboController.precioController.text.trim()),
+          precio: MoneyAmount(double.parse(registerComboController.precioController.text.trim())),
           tiempoPreparacion: int.parse(registerComboController.tiempoPreparacionController.text.trim()),
           productos: selectedProducts,
           disponible: isAvailable.toString(),

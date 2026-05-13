@@ -14,3 +14,6 @@ final passwordVisibilityProvider = StateProvider<bool>((ref) => true);
 
 // Provider para saber si los campos son válidos
 final fieldsValidProvider = StateProvider<bool>((ref) => false);
+
+/// Si es false, al reiniciar la app se cierra la sesión de Firebase.
+final rememberSessionProvider = StateProvider<bool>((ref) => true);

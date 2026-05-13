@@ -26,11 +26,11 @@ class CarritoItemSlide extends ConsumerWidget {
 
     final modsPrecio = item.adicionales?.fold<double>(
           0,
-          (sum, adicional) => sum + adicional.price,
+          (sum, adicional) => sum + adicional.price.value,
         ) ??
         0;
 
-    final totalItem = (item.precioUnitario + modsPrecio) * item.cantidad;
+    final totalItem = (item.precioUnitario.value + modsPrecio) * item.cantidad;
     final white70 = Colors.white.withValues(alpha: 0.7);
 
     Widget cardContent = Container(

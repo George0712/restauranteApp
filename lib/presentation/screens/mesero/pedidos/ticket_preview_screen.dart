@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:restaurante_app/core/helpers/snackbar_helper.dart';
 import 'package:restaurante_app/presentation/providers/mesero/print_ticket.dart';
+import 'package:restaurante_app/data/models/pedido.dart';
 import 'package:share_plus/share_plus.dart';
 
 class TicketPreviewScreen extends ConsumerStatefulWidget {
@@ -98,6 +99,8 @@ class _TicketPreviewScreenState extends ConsumerState<TicketPreviewScreen> {
             ),
             extendBodyBehindAppBar: true,
             body: Container(
+              width: double.infinity,
+              height: double.infinity,
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
@@ -129,6 +132,8 @@ class _TicketPreviewScreenState extends ConsumerState<TicketPreviewScreen> {
             ),
             extendBodyBehindAppBar: true,
             body: Container(
+              width: double.infinity,
+              height: double.infinity,
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
@@ -190,6 +195,8 @@ class _TicketPreviewScreenState extends ConsumerState<TicketPreviewScreen> {
           ),
           extendBodyBehindAppBar: true,
           body: Container(
+            width: double.infinity,
+            height: double.infinity,
             decoration: const BoxDecoration(
               gradient: LinearGradient(
                 colors: [
@@ -434,9 +441,9 @@ class _TicketHeader extends ConsumerWidget {
           _InfoRow(
               label: 'Cliente', value: clienteNombre ?? 'Consumidor final'),
           const SizedBox(height: 6),
-          _InfoRow(label: 'Estado', value: _estadoLegible(estado)),
+          _InfoRow(label: 'Estado', value: PedidoStatus.label(estado)),
           const SizedBox(height: 6),
-          _InfoRow(label: 'Pago', value: pagado ? 'Pagado' : 'Pendiente'),
+          _InfoRow(label: 'Pago', value: pagado ? PaymentStatus.label(PaymentStatus.paid) : PaymentStatus.label(PaymentStatus.pending)),
           const SizedBox(height: 16),
           Divider(color: Colors.white.withValues(alpha: 0.2)),
           const SizedBox(height: 12),
@@ -453,26 +460,7 @@ class _TicketHeader extends ConsumerWidget {
   }
 }
 
-String _estadoLegible(String estado) {
-  switch (estado.toLowerCase()) {
-    case 'pendiente':
-      return 'Pendiente';
-    case 'preparacion':
-    case 'preparando':
-    case 'en_preparacion':
-      return 'En preparacion';
-    case 'terminado':
-      return 'Terminado';
-    case 'listo':
-      return 'Listo';
-    case 'cancelado':
-      return 'Cancelado';
-    case 'entregado':
-      return 'Entregado';
-    default:
-      return estado.isEmpty ? 'Pendiente' : estado;
-  }
-}
+
 
 class _TicketItemsList extends ConsumerWidget {
   const _TicketItemsList({required this.items, required this.formatter});

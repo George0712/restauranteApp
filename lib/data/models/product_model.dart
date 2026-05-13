@@ -1,7 +1,10 @@
+﻿import 'package:restaurante_app/core/value_objects/value_objects.dart';
+export 'package:restaurante_app/core/value_objects/value_objects.dart';
+
 class ProductModel {
   final String id;
   final String name;
-  final double price;
+  final MoneyAmount price;
   final int tiempoPreparacion;
   final String category;
   final String ingredientes;
@@ -23,7 +26,7 @@ class ProductModel {
     return {
       'id': id,
       'name': name,
-      'price': price,
+      'price': price.value,
       'time': tiempoPreparacion,
       'category': category,
       'ingredients': ingredientes,
@@ -36,7 +39,7 @@ class ProductModel {
     return ProductModel(
       id: id,
       name: map['name'] ?? '',
-      price: (map['price'] ?? 0).toDouble() ,
+      price: MoneyAmount((map['price'] ?? 0).toDouble()),
       tiempoPreparacion: map['time'] is int
           ? map['time']
           : int.tryParse(map['time'].toString()) ?? 0,
@@ -50,7 +53,7 @@ class ProductModel {
     ProductModel copyWith({
       String? id,
       String? name,
-      double? price,
+      MoneyAmount? price,
       int? tiempoPreparacion,
       String? category,
       String? ingredientes,

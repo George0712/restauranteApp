@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:restaurante_app/core/constants/app_constants.dart';
+import 'package:restaurante_app/core/helpers/login_username_index.dart';
 import 'package:restaurante_app/data/models/user_model.dart';
 
 class UserController {
@@ -102,8 +103,15 @@ class UserController {
         rol: rol,
       );
 
-      // Guardar en colección 'usuario'
-      await _firestore.collection('usuario').doc(uid).set(usuario.toMap());
+      final userRef = _firestore.collection('usuario').doc(uid);
+      final indexRef = _firestore
+          .collection(LoginUsernameIndex.collectionName)
+          .doc(LoginUsernameIndex.normalize(username));
+
+      final batch = _firestore.batch();
+      batch.set(userRef, usuario.toMap());
+      batch.set(indexRef, {'email': email});
+      await batch.commit();
 
       // Restaurar la sesión admin
       await _auth.signOut();
@@ -134,11 +142,58 @@ class UserController {
     required String username,
   }) async {
     try {
-      await _firestore.collection('usuario').doc(uid).update({
+      final userRef = _firestore.collection('usuario').doc(uid);
+      final snap = await userRef.get();
+      final oldUsername = snap.data()?['username'] as String? ?? '';
+
+      final oldKey = LoginUsernameIndex.normalize(oldUsername);
+      final newKey = LoginUsernameIndex.normalize(username);
+      final index = _firestore.collection(LoginUsernameIndex.collectionName);
+
+      final batch = _firestore.batch();
+      batch.update(userRef, {
         'email': email,
         'username': username,
-        // No se actualiza la contraseña aquí por seguridad
       });
+      if (oldKey.isNotEmpty && oldKey != newKey) {
+        batch.delete(index.doc(oldKey));
+      }
+      batch.set(index.doc(newKey), {'email': email});
+      await batch.commit();
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  /// Rellena [login_username] desde [usuario] (usuarios creados antes del índice
+  /// o fuera de la app). Límite 500 operaciones por lote de Firestore.
+  Future<String?> rebuildLoginUsernameIndex() async {
+    try {
+      final snap = await _firestore.collection('usuario').get();
+      WriteBatch batch = _firestore.batch();
+      var pending = 0;
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        final username = (data['username'] as String?)?.trim() ?? '';
+        final email = (data['email'] as String?)?.trim() ?? '';
+        if (username.isEmpty || email.isEmpty) continue;
+        final key = LoginUsernameIndex.normalize(username);
+        if (key.isEmpty) continue;
+        batch.set(
+          _firestore.collection(LoginUsernameIndex.collectionName).doc(key),
+          {'email': email},
+        );
+        pending++;
+        if (pending >= 500) {
+          await batch.commit();
+          batch = _firestore.batch();
+          pending = 0;
+        }
+      }
+      if (pending > 0) {
+        await batch.commit();
+      }
       return null;
     } catch (e) {
       return e.toString();
@@ -148,7 +203,20 @@ class UserController {
   Future<String?> deleteUser(String uid) async {
     try {
       final db = FirebaseFirestore.instance;
-      await db.collection('usuario').doc(uid).delete();
+      final userRef = db.collection('usuario').doc(uid);
+      final snap = await userRef.get();
+      final username = snap.data()?['username'] as String? ?? '';
+
+      final batch = db.batch();
+      if (username.trim().isNotEmpty) {
+        batch.delete(
+          db
+              .collection(LoginUsernameIndex.collectionName)
+              .doc(LoginUsernameIndex.normalize(username)),
+        );
+      }
+      batch.delete(userRef);
+      await batch.commit();
       return null;
     } catch (e) {
       return e.toString();

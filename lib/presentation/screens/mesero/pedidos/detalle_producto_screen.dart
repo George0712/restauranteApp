@@ -326,7 +326,7 @@ class _DetalleProductoScreenState extends ConsumerState<DetalleProductoScreen> {
               Row(
                 children: [
                   Text(
-                    '\$${widget.producto.price.toStringAsFixed(0).replaceAllMapped(
+                    '\$${widget.producto.price.value.toStringAsFixed(0).replaceAllMapped(
                           RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
                           (Match m) => '${m[1]}.',
                         )}',
@@ -467,7 +467,7 @@ class _DetalleProductoScreenState extends ConsumerState<DetalleProductoScreen> {
           ),
         ),
         subtitle: Text(
-          '+\$${adicional.price.toStringAsFixed(0).replaceAllMapped(
+          '+\$${adicional.price.value.toStringAsFixed(0).replaceAllMapped(
                 RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
                 (Match m) => '${m[1]}.',
               )}',
@@ -717,7 +717,7 @@ class _DetalleProductoScreenState extends ConsumerState<DetalleProductoScreen> {
   }
 
   double _calcularPrecioTotal() {
-    double total = widget.producto.price * cantidad;
+    double total = widget.producto.price.value * cantidad;
     
     // Agregar precio de adicionales
     final adicionalesAsync = ref.read(additionalProvider);
@@ -728,11 +728,11 @@ class _DetalleProductoScreenState extends ConsumerState<DetalleProductoScreen> {
           orElse: () => AdditionalModel(
             id: '',
             name: '',
-            price: 0,
+            price: const MoneyAmount(0.0),
             disponible: false,
           ),
         );
-        total += adicional.price * cantidad;
+        total += adicional.price.value * cantidad;
       }
     });
     

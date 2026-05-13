@@ -13,7 +13,7 @@ void _logPedidos(String message, {Object? error, StackTrace? stackTrace}) {
 /// Pedidos operativos recientes (evita sincronizar toda la colección).
 DateTime _pedidosStreamLowerBound() {
   final now = DateTime.now();
-  return now.subtract(const Duration(days: 45));
+  return now.subtract(const Duration(days: 7));
 }
 
 // Provider para filtrar por estado
@@ -49,14 +49,25 @@ final completedOrderNotificationProvider = StateProvider<OrderNotification?>((re
 // Provider para notificaciones de pedidos actualizados/modificados
 final updatedOrderNotificationProvider = StateProvider<OrderNotification?>((ref) => null);
 
-// Map para rastrear pedidos previos y detectar cambios
-final Map<String, String> _previousPedidosStatus = {};
-final Map<String, int> _seenPedidoTimestamps = {}; // Cambiar a Map para rastrear timestamps
-final Map<String, String> _pedidosPriorityLevel = {}; // Map para almacenar priorityLevel de cada pedido
+// Clase para encapsular el estado de tracking de pedidos y evitar memory leaks
+class PedidosTracker {
+  final Map<String, String> previousPedidosStatus = {};
+  final Map<String, int> seenPedidoTimestamps = {};
+  final Map<String, String> pedidosPriorityLevel = {};
+
+  void clear() {
+    previousPedidosStatus.clear();
+    seenPedidoTimestamps.clear();
+    pedidosPriorityLevel.clear();
+  }
+}
+
+final pedidosTrackerProvider = Provider<PedidosTracker>((ref) => PedidosTracker());
 
 // StreamProvider para obtener pedidos en tiempo real
 final pedidosStreamProvider = StreamProvider<List<Pedido>>((ref) {
   _logPedidos('INICIANDO pedidosStreamProvider');
+  final tracker = ref.watch(pedidosTrackerProvider);
 
   final lower = Timestamp.fromDate(_pedidosStreamLowerBound());
 
@@ -75,17 +86,17 @@ final pedidosStreamProvider = StreamProvider<List<Pedido>>((ref) {
       try {
         final pedidoId = doc.id;
         final data = doc.data();
-        final currentStatus = data['status'] as String? ?? 'pendiente';
+        final currentStatus = data['status'] as String? ?? PedidoStatus.pendiente;
 
         // Detectar nuevo pedido basándose en timestamp de creación
         final createdAt = data['createdAt'] as Timestamp?;
-        if (createdAt != null && currentStatus == 'pendiente') {
+        if (createdAt != null && currentStatus == PedidoStatus.pendiente) {
           final createdTimestamp = createdAt.millisecondsSinceEpoch;
-          final lastSeenTimestamp = _seenPedidoTimestamps[pedidoId];
+          final lastSeenTimestamp = tracker.seenPedidoTimestamps[pedidoId];
           
           // Notificar si es un pedido nuevo (no visto antes) o si fue creado recientemente
           if (lastSeenTimestamp == null || createdTimestamp > lastSeenTimestamp) {
-            _seenPedidoTimestamps[pedidoId] = createdTimestamp;
+            tracker.seenPedidoTimestamps[pedidoId] = createdTimestamp;
             
             // Solo notificar si el pedido fue creado en los últimos 5 minutos
             // Esto evita notificar pedidos antiguos al recargar
@@ -107,7 +118,7 @@ final pedidosStreamProvider = StreamProvider<List<Pedido>>((ref) {
         }
 
         // Solo actualizar el estado previo para tracking, sin notificar
-        _previousPedidosStatus[pedidoId] = currentStatus;
+        tracker.previousPedidosStatus[pedidoId] = currentStatus;
 
       } catch (e) {
         _logPedidos('Error procesando cambio de pedido ${doc.id}: $e', error: e);
@@ -117,11 +128,11 @@ final pedidosStreamProvider = StreamProvider<List<Pedido>>((ref) {
     for (final doc in snapshot.docs) {
       try {
         final data = doc.data();
-        final status = data['status'] as String? ?? 'pendiente';
+        final status = data['status'] as String? ?? PedidoStatus.pendiente;
         final updatedAt = (data['updatedAt'] as Timestamp?)?.toDate();
         final createdAt = (data['createdAt'] as Timestamp?)?.toDate();
         final referenceDate = updatedAt ?? createdAt;
-        final shouldAutoCancel = status == 'pendiente' &&
+        final shouldAutoCancel = status == PedidoStatus.pendiente &&
             referenceDate != null &&
             now.difference(referenceDate) >= const Duration(hours: 3);
 
@@ -130,7 +141,7 @@ final pedidosStreamProvider = StreamProvider<List<Pedido>>((ref) {
               'Pedido ${doc.id} supero las 3 horas pendiente; se cancela automaticamente.');
           autoCancelFutures.add(
             doc.reference.update({
-              'status': 'cancelado',
+              'status': PedidoStatus.cancelado,
               'cancelledAt': FieldValue.serverTimestamp(),
               'updatedAt': FieldValue.serverTimestamp(),
             }).catchError((error) {
@@ -145,9 +156,9 @@ final pedidosStreamProvider = StreamProvider<List<Pedido>>((ref) {
         // Almacenar priorityLevel en el Map global
         final priorityLevel = data['priorityLevel'] as String?;
         if (priorityLevel != null) {
-          _pedidosPriorityLevel[doc.id] = priorityLevel;
+          tracker.pedidosPriorityLevel[doc.id] = priorityLevel;
         } else {
-          _pedidosPriorityLevel.remove(doc.id);
+          tracker.pedidosPriorityLevel.remove(doc.id);
         }
         
         pedidos.add(Pedido.fromJson({...data, 'id': doc.id}));
@@ -162,9 +173,9 @@ final pedidosStreamProvider = StreamProvider<List<Pedido>>((ref) {
     }
 
     final currentIds = snapshot.docs.map((d) => d.id).toSet();
-    _previousPedidosStatus.removeWhere((id, _) => !currentIds.contains(id));
-    _seenPedidoTimestamps.removeWhere((id, _) => !currentIds.contains(id));
-    _pedidosPriorityLevel.removeWhere((id, _) => !currentIds.contains(id));
+    tracker.previousPedidosStatus.removeWhere((id, _) => !currentIds.contains(id));
+    tracker.seenPedidoTimestamps.removeWhere((id, _) => !currentIds.contains(id));
+    tracker.pedidosPriorityLevel.removeWhere((id, _) => !currentIds.contains(id));
 
     return pedidos;
   }).handleError((error, stackTrace) {
@@ -184,7 +195,7 @@ final pendingPedidosProvider = Provider<AsyncValue<List<Pedido>>>((ref) {
       _logPedidos("PENDING PROVIDER: Recibidos ${pedidos.length} pedidos");
 
       final pendientes = pedidos.where((pedido) {
-        final esPendiente = pedido.status == 'pendiente' || pedido.status == 'preparando';
+        final esPendiente = pedido.status == PedidoStatus.pendiente || pedido.status == PedidoStatus.preparando;
         if (!esPendiente) return false;
 
         // Para otros modos o sin pago requerido mostrar igual
@@ -192,7 +203,7 @@ final pendingPedidosProvider = Provider<AsyncValue<List<Pedido>>>((ref) {
       }).toList();
       
 
-      final ordenados = _sortByRecent(pendientes);
+      final ordenados = _sortByRecent(pendientes, ref.read(pedidosTrackerProvider));
 
       _logPedidos("PEDIDOS PENDIENTES FILTRADOS: ${pendientes.length}");
       return AsyncValue.data(ordenados);
@@ -219,10 +230,10 @@ final completedPedidosProvider = Provider<AsyncValue<List<Pedido>>>((ref) {
       _logPedidos("COMPLETED PROVIDER: Recibidos ${pedidos.length} pedidos");
 
       final completados = pedidos.where((pedido) {
-        final esCompletado = pedido.status == 'terminado' ||
-                            pedido.status == 'cancelado' ||
-                            pedido.status == 'pagado' ||
-                            pedido.status == 'entregado';
+        final esCompletado = pedido.status == PedidoStatus.terminado ||
+                            pedido.status == PedidoStatus.cancelado ||
+                            pedido.status == PedidoStatus.pagado ||
+                            pedido.status == PedidoStatus.entregado;
 
         return esCompletado;
       }).toList();
@@ -257,7 +268,7 @@ class CocinaNotifier extends StateNotifier<bool> {
     try {
       _logPedidos("Iniciando preparación del pedido: $pedidoId");
       await _firestore.collection('pedido').doc(pedidoId).update({
-        'status': 'preparando', // Usar 'status' y 'preparando' como en Firestore
+        'status': PedidoStatus.preparando, // Usar 'status' y 'preparando' como en Firestore
         'updatedAt': FieldValue.serverTimestamp(),
       });
       _logPedidos("Pedido $pedidoId marcado como 'preparando'");
@@ -274,7 +285,7 @@ class CocinaNotifier extends StateNotifier<bool> {
     try {
       _logPedidos("Terminando pedido: $pedidoId");
       await _firestore.collection('pedido').doc(pedidoId).update({
-        'status': 'terminado', // Usar 'terminado' como en Firestore
+        'status': PedidoStatus.terminado, // Usar 'terminado' como en Firestore
         'completedAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
@@ -306,7 +317,7 @@ class CocinaNotifier extends StateNotifier<bool> {
     try {
       _logPedidos("Cancelando pedido desde cocina: $pedidoId");
       await _firestore.collection('pedido').doc(pedidoId).update({
-        'status': 'cancelado',
+        'status': PedidoStatus.cancelado,
         'cancelledBy': 'cocina', // ✅ Indicar que fue cancelado por cocina
         'cancelledAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
@@ -325,7 +336,7 @@ class CocinaNotifier extends StateNotifier<bool> {
     try {
       _logPedidos("Reactivando pedido: $pedidoId");
       await _firestore.collection('pedido').doc(pedidoId).update({
-        'status': 'pendiente',
+        'status': PedidoStatus.pendiente,
         'cancelledBy': FieldValue.delete(), // ✅ Limpiar el campo cancelledBy
         'updatedAt': FieldValue.serverTimestamp(),
       });
@@ -419,16 +430,25 @@ final pedidoStatsProvider = Provider<AsyncValue<Map<String, int>>>((ref) {
       _logPedidos("STATS PROVIDER: Calculando estadísticas para ${pedidos.length} pedidos");
       
       final stats = <String, int>{
-        'pendiente': 0,
-        'preparando': 0, // Cambié 'enPreparacion' por 'preparando'
-        'terminado': 0,  // Cambié 'listo' por 'terminado'
-        'entregado': 0,
-        'cancelado': 0,
-        'pagado': 0,
+        PedidoStatus.nuevo: 0,
+        PedidoStatus.pendiente: 0,
+        PedidoStatus.preparando: 0,
+        PedidoStatus.terminado: 0,
+        PedidoStatus.entregado: 0,
+        PedidoStatus.pagado: 0,
+        PedidoStatus.cancelado: 0,
       };
 
       for (final pedido in pedidos) {
-        stats[pedido.status] = (stats[pedido.status] ?? 0) + 1;
+        var status = pedido.status;
+        // Normalización de estados legados/redundantes
+        if (status == 'en_preparacion' || status == 'preparacion' || status == 'preparando') {
+          status = PedidoStatus.preparando;
+        } else if (status == 'listo' || status == 'terminado') {
+          status = PedidoStatus.terminado;
+        }
+        
+        stats[status] = (stats[status] ?? 0) + 1;
       }
 
       _logPedidos("ESTADÍSTICAS: $stats");
@@ -446,7 +466,7 @@ final pedidoStatsProvider = Provider<AsyncValue<Map<String, int>>>((ref) {
 });
 
 // Función auxiliar para verificar si un pedido tiene prioridad
-bool _isPedidoPriority(Pedido pedido) {
+bool _isPedidoPriority(Pedido pedido, PedidosTracker tracker) {
   // Verificar en notas
   final notas = (pedido.notas ?? '').toLowerCase();
   if (notas.contains('[prioridad]')) {
@@ -460,20 +480,20 @@ bool _isPedidoPriority(Pedido pedido) {
       return true;
     }
   }
-  // Verificar priorityLevel desde el Map global
-  final priorityLevel = (_pedidosPriorityLevel[pedido.id] ?? '').toLowerCase();
+  // Verificar priorityLevel desde el tracker
+  final priorityLevel = (tracker.pedidosPriorityLevel[pedido.id.value] ?? '').toLowerCase();
   return priorityLevel == 'alta';
 }
 
-List<Pedido> _sortByRecent(List<Pedido> pedidos) {
+List<Pedido> _sortByRecent(List<Pedido> pedidos, PedidosTracker tracker) {
   final ordered = List<Pedido>.from(pedidos);
   ordered.sort((a, b) {
     final aStatus = a.status.toLowerCase();
     final bStatus = b.status.toLowerCase();
     
     // Pedidos en preparación siempre primero
-    final aIsPreparing = aStatus == 'preparando';
-    final bIsPreparing = bStatus == 'preparando';
+    final aIsPreparing = aStatus == PedidoStatus.preparando;
+    final bIsPreparing = bStatus == PedidoStatus.preparando;
     
     if (aIsPreparing && !bIsPreparing) return -1;
     if (!aIsPreparing && bIsPreparing) return 1;
@@ -486,8 +506,8 @@ List<Pedido> _sortByRecent(List<Pedido> pedidos) {
     }
     
     // Verificar prioridad
-    final aIsPriority = _isPedidoPriority(a);
-    final bIsPriority = _isPedidoPriority(b);
+    final aIsPriority = _isPedidoPriority(a, tracker);
+    final bIsPriority = _isPedidoPriority(b, tracker);
     
     // Pedidos prioritarios después de los que están en preparación
     if (aIsPriority && !bIsPriority) return -1;

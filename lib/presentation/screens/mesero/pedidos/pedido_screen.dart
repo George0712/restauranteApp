@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:restaurante_app/core/helpers/snackbar_helper.dart';
+import 'package:restaurante_app/data/models/additonal_model.dart';
 import 'package:restaurante_app/data/models/incidencia_model.dart';
 import 'package:restaurante_app/data/models/item_carrito_model.dart';
 import 'package:restaurante_app/data/models/product_model.dart';
@@ -19,6 +20,10 @@ import 'package:restaurante_app/presentation/widgets/payment_bottom_sheet.dart';
 import 'package:restaurante_app/data/models/mesa_model.dart';
 import 'package:restaurante_app/presentation/providers/mesero/mesas_provider.dart';
 import 'package:restaurante_app/presentation/widgets/search_text.dart';
+import 'package:restaurante_app/presentation/widgets/cloudinary_image_widget.dart';
+import 'package:restaurante_app/presentation/widgets/carrito/carrito_summary_card.dart';
+import 'package:restaurante_app/presentation/widgets/carrito/carrito_items_list.dart';
+import 'package:restaurante_app/presentation/widgets/carrito/carrito_actions_panel.dart';
 import 'package:uuid/uuid.dart';
 
 class SeleccionProductosScreen extends ConsumerStatefulWidget {
@@ -58,6 +63,7 @@ class _SeleccionProductosScreenState
   bool pedidoConfirmado = false;
   bool _agregandoExtras = false;
   bool _isScrolled = false;
+  bool _isLoadingCarrito = false;
 
   @override
   void initState() {
@@ -80,8 +86,13 @@ class _SeleccionProductosScreenState
     });
   }
 
-  // ✅ NUEVO: Metodo para cargar el carrito desde Firestore
   Future<void> _cargarCarritoDelPedido() async {
+    if (!mounted) return;
+
+    setState(() {
+      _isLoadingCarrito = true;
+    });
+
     try {
       final productos = await ref.read(productsProvider.future);
       final adicionales = await ref.read(additionalProvider.future);
@@ -93,6 +104,12 @@ class _SeleccionProductosScreenState
           );
     } catch (e) {
       developer.log('Error cargando carrito del pedido: $e', error: e);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoadingCarrito = false;
+        });
+      }
     }
   }
 
@@ -106,6 +123,23 @@ class _SeleccionProductosScreenState
   Widget build(BuildContext context) {
     final productosAsync = ref.watch(productsProvider);
     final carrito = ref.watch(carritoProvider);
+    final pedidoAsync = ref.watch(pedidoPorIdProvider(widget.pedidoId));
+
+    final esSoloCobro = pedidoAsync.maybeWhen(
+      data: (pedidoData) {
+        if (pedidoData == null) return false;
+        final status =
+            (pedidoData['status'] as String?)?.toLowerCase().trim() ?? '';
+        final pagado = pedidoData['pagado'] == true;
+        const estadosQueRequierenCobro = {
+          'terminado',
+          'entregado',
+          'completado'
+        };
+        return !pagado && estadosQueRequierenCobro.contains(status);
+      },
+      orElse: () => false,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -172,6 +206,8 @@ class _SeleccionProductosScreenState
       ),
       extendBodyBehindAppBar: true,
       body: Container(
+        width: double.infinity,
+        height: double.infinity,
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             colors: [
@@ -190,9 +226,22 @@ class _SeleccionProductosScreenState
                 'Todas',
                 ...productos.map((p) => p.category).toSet().toList()
               ];
+
+              if (_isLoadingCarrito) {
+                return const Center(
+                  child: CircularProgressIndicator(
+                    color: Color(0xFF8B5CF6),
+                  ),
+                );
+              }
+
+              if (esSoloCobro) {
+                return _buildSoloCobroView(context, productos);
+              }
+
               return Column(
                 children: [
-                  _buildHeader(),
+                  _buildHeader(esSoloCobro),
                   _buildSearchBar(),
                   _buildCategorias(categorias),
                   if (_agregandoExtras) _buildExtrasBanner(),
@@ -254,11 +303,11 @@ class _SeleccionProductosScreenState
           ),
         ),
       ),
-      bottomNavigationBar: _buildCarritoBottomBar(context, carrito),
+      bottomNavigationBar: esSoloCobro ? null : _buildCarritoBottomBar(context, carrito),
     );
   }
 
-  Widget _buildHeader() {
+  Widget _buildHeader(bool esSoloCobro) {
     final orderMode = widget.orderMode.toLowerCase();
     final clienteNombreDecoded = _decodeIfNeeded(widget.clienteNombre);
     final clienteTelefono = _decodeIfNeeded(widget.clienteTelefono);
@@ -275,21 +324,25 @@ class _SeleccionProductosScreenState
         : (orderMode == 'domicilio' ? 'el domicilio' : 'el pedido');
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      padding: esSoloCobro
+          ? const EdgeInsets.only(top: 8) // Un pequeño respiro superior si es necesario
+          : const EdgeInsets.fromLTRB(16, 16, 16, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Text(
-                'Seleccionar Productos',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 24,
-                  fontWeight: FontWeight.w600,
+              if (!esSoloCobro) ...[
+                const Text(
+                  'Seleccionar Productos',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
+                const SizedBox(width: 12),
+              ],
               if (orderMode == 'mesa' && widget.mesaNombre != null)
                 Container(
                   padding:
@@ -340,19 +393,21 @@ class _SeleccionProductosScreenState
                 ),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            hasClienteNombre
-                ? 'Agregando productos para ${displayRecipient[0].toUpperCase()}${displayRecipient.substring(1)}'
-                : (orderMode == 'domicilio'
-                    ? 'Agrega productos a este domicilio'
-                    : 'Agregar productos al pedido'),
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.65),
-              fontSize: 13,
-              fontWeight: FontWeight.w400,
+          if (!esSoloCobro) ...[
+            const SizedBox(height: 8),
+            Text(
+              hasClienteNombre
+                  ? 'Agregando productos para ${displayRecipient[0].toUpperCase()}${displayRecipient.substring(1)}'
+                  : (orderMode == 'domicilio'
+                      ? 'Agrega productos a este domicilio'
+                      : 'Agregar productos al pedido'),
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.65),
+                fontSize: 13,
+                fontWeight: FontWeight.w400,
+              ),
             ),
-          ),
+          ],
           if (hasDeliveryInfo) ...[
             const SizedBox(height: 8),
             if (clienteTelefono != null && clienteTelefono.trim().isNotEmpty)
@@ -635,49 +690,11 @@ class _SeleccionProductosScreenState
                           topLeft: Radius.circular(18),
                           topRight: Radius.circular(18),
                         ),
-                        child: Image.network(
-                          producto.photo!,
+                        child: CloudinaryImageWidget(
+                          imageUrl: producto.photo,
                           width: double.infinity,
                           height: double.infinity,
                           fit: BoxFit.cover,
-                          loadingBuilder: (context, child, loadingProgress) {
-                            if (loadingProgress == null) return child;
-                            return Center(
-                              child: CircularProgressIndicator(
-                                value: loadingProgress.expectedTotalBytes !=
-                                        null
-                                    ? loadingProgress.cumulativeBytesLoaded /
-                                        loadingProgress.expectedTotalBytes!
-                                    : null,
-                                valueColor: const AlwaysStoppedAnimation<Color>(
-                                    Color(0xFF6366F1)),
-                                strokeWidth: 3,
-                              ),
-                            );
-                          },
-                          errorBuilder: (context, error, stackTrace) {
-                            return Container(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    const Color(0xFF6366F1)
-                                        .withValues(alpha: 0.15),
-                                    const Color(0xFF8B5CF6)
-                                        .withValues(alpha: 0.08),
-                                  ],
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                ),
-                              ),
-                              child: const Center(
-                                child: Icon(
-                                  Icons.fastfood_rounded,
-                                  size: 52,
-                                  color: Color(0xFF6366F1),
-                                ),
-                              ),
-                            );
-                          },
                         ),
                       )
                     else
@@ -736,7 +753,7 @@ class _SeleccionProductosScreenState
                     //           ),
                     //           Flexible(
                     //             child: Text(
-                    //               producto.price
+                    //               producto.price.value
                     //                   .toStringAsFixed(0)
                     //                   .replaceAllMapped(
                     //                     RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
@@ -837,7 +854,7 @@ class _SeleccionProductosScreenState
                           size: 16,
                         ),
                         Text(
-                          producto.price.toStringAsFixed(0).replaceAllMapped(
+                          producto.price.value.toStringAsFixed(0).replaceAllMapped(
                                 RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
                                 (Match m) => '${m[1]}.',
                               ),
@@ -862,14 +879,15 @@ class _SeleccionProductosScreenState
 
   Widget? _buildCarritoBottomBar(
       BuildContext context, List<ItemCarrito> carrito) {
-    if (carrito.isEmpty) return null;
+    // Siempre mostrar el footer si no estamos en modo solo cobro
+    // para que el usuario pueda ver el total y acceder al resumen
 
     final total = carrito.fold<double>(0, (accumulator, item) {
-      final precioBase = item.precioUnitario * item.cantidad;
+      final precioBase = item.precioUnitario.value * item.cantidad;
       final precioAdicionales = item.adicionales?.fold<double>(
             0,
             (adicionalTotal, adicional) =>
-                adicionalTotal + (adicional.price * item.cantidad),
+                adicionalTotal + (adicional.price.value * item.cantidad),
           ) ??
           0;
       return accumulator + precioBase + precioAdicionales;
@@ -959,6 +977,142 @@ class _SeleccionProductosScreenState
     );
   }
 
+  Widget _buildSoloCobroView(
+      BuildContext context, List<ProductModel> productos) {
+    final carrito = ref.watch(carritoProvider);
+    final adicionalesAsync = ref.watch(additionalProvider);
+    final isAdmin = ref.watch(isAdminProvider);
+    final pedidoAsync = ref.watch(pedidoPorIdProvider(widget.pedidoId));
+
+    return adicionalesAsync.when(
+      data: (adicionales) {
+        return pedidoAsync.when(
+          data: (pedidoData) {
+            if (pedidoData == null) {
+              return const Center(child: CircularProgressIndicator());
+            }
+
+            // Extraer datos del pedido de Firestore para asegurar consistencia
+            final itemsRaw = (pedidoData['items'] as List?) ?? [];
+            final subtotalPedido =
+                (pedidoData['subtotal'] ?? pedidoData['total'] ?? 0.0)
+                    .toDouble();
+            final totalPedido =
+                (pedidoData['total'] ?? subtotalPedido).toDouble();
+            final cantidadTotal = itemsRaw.fold<int>(
+                0, (sum, item) => sum + (item['quantity'] as int? ?? 0));
+
+            // Si el carrito local está vacío, mapeamos los items de Firestore para la vista
+            List<ItemCarrito> itemsParaMostrar = carrito;
+            if (carrito.isEmpty && itemsRaw.isNotEmpty) {
+              itemsParaMostrar = itemsRaw.map((item) {
+                final producto = productos.firstWhere(
+                  (p) => p.id == item['productId'],
+                  orElse: () => ProductModel(
+                    id: item['productId'],
+                    name: item['name'] ?? 'Producto',
+                    price: MoneyAmount((item['price'] ?? 0.0).toDouble()),
+                    category: '',
+                    disponible: true,
+                    tiempoPreparacion: 0,
+                    ingredientes: '',
+                  ),
+                );
+
+                final adicionalesItem = <AdditionalModel>[];
+                if (item['adicionales'] != null) {
+                  for (final ad in item['adicionales']) {
+                    adicionalesItem.add(adicionales.firstWhere(
+                      (a) => a.id == ad['id'],
+                      orElse: () => AdditionalModel(
+                        id: ad['id'],
+                        name: ad['name'] ?? ad['id'],
+                        price: MoneyAmount((ad['price'] ?? 0.0).toDouble()),
+                      ),
+                    ));
+                  }
+                }
+
+                return ItemCarrito(
+                  producto: producto,
+                  cantidad: item['quantity'] ?? 1,
+                  precioUnitario: MoneyAmount((item['price'] ?? 0.0).toDouble()),
+                  notas: item['notes'] ?? '',
+                  adicionales:
+                      adicionalesItem.isEmpty ? null : adicionalesItem,
+                  modificacionesSeleccionadas:
+                      adicionalesItem.map((a) => a.id).toList(),
+                );
+              }).toList();
+            }
+
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildHeader(true),
+                  const SizedBox(height: 20),
+                  const Text(
+                    'Cobro de Pedido',
+                    style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white),
+                  ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: ListView(
+                      padding: EdgeInsets.zero,
+                      children: [
+                        CarritoSummaryCard(
+                          total: totalPedido,
+                          cantidadTotal: cantidadTotal,
+                        ),
+                        const SizedBox(height: 16),
+                        CarritoItemsList(
+                          carrito: itemsParaMostrar,
+                          adicionales: adicionales,
+                          pedidoId: widget.pedidoId,
+                          pedidoAsync: pedidoAsync,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  CarritoActionsPanel(
+                    pedidoId: widget.pedidoId,
+                    orderMode: widget.orderMode,
+                    carrito: itemsParaMostrar,
+                    isAdmin: isAdmin,
+                    pedidoAsync: pedidoAsync,
+                    onConfirmarSinPagar: () => _confirmarPedidoSinPagar(context),
+                    onConfirmarYPagar: () => _confirmarPedidoYPagar(context),
+                    onRegistrarPago: () => _registrarPago(context),
+                    onModificarPedido: () => _modificarPedido(context),
+                    onCancelarPedido: () => _cancelarPedido(context),
+                    onActualizarPedido: () =>
+                        _actualizarPedidoExistente(context),
+                    onReportIssue: () => _reportarProblema(context),
+                    onGenerarTicket: () => _mostrarTicketDesdeCarrito(context),
+                    onConfirmarYPagarTakeaway: () =>
+                        _confirmarYPagarTakeaway(context),
+                    onConfirmarYPagarDelivery: () =>
+                        _confirmarYPagarDelivery(context),
+                  ),
+                ],
+              ),
+            );
+          },
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, _) => Center(child: Text('Error: $error')),
+        );
+      },
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, _) => Center(child: Text('Error: $error')),
+    );
+  }
+
   void _mostrarDetalleProducto(ProductModel producto) {
     showModalBottomSheet(
       context: context,
@@ -984,7 +1138,7 @@ class _SeleccionProductosScreenState
         onConfirmarYPagarTakeaway: () => _confirmarYPagarTakeaway(context),
         onConfirmarYPagarDelivery: () => _confirmarYPagarDelivery(context),
         onRegistrarPago: () {
-          _registrarPago(context);
+          _registrarPago(context, isBottomSheet: true);
         },
         onModificarPedido: () => _modificarPedido(context),
         onCancelarPedido: () => _cancelarPedido(context),
@@ -1005,7 +1159,6 @@ class _SeleccionProductosScreenState
     }
     try {
       await _crearActualizarPedido(carrito, 'pendiente', false);
-      await _cargarCarritoDelPedido();
       if (!mounted) return;
       if (sheetContext.mounted) {
         Navigator.of(sheetContext).pop();
@@ -1027,8 +1180,6 @@ class _SeleccionProductosScreenState
       if (!mounted) return;
       final ticketInfo =
           await _generarTicketFactura(context, mostrarMensaje: false);
-      await _cargarCarritoDelPedido();
-      if (!mounted) return;
       context.pop();
       if (!mounted) return;
       await _abrirTicketPreview(ticketId: ticketInfo?['ticketId'] as String?);
@@ -1047,10 +1198,10 @@ class _SeleccionProductosScreenState
     }
 
     try {
-      // 1. Guardar el pedido con status='pendiente' para que aparezca en cocina
-      await _crearActualizarPedido(carrito, 'pendiente', false);
-      await _cargarCarritoDelPedido();
-
+      // 1. Guardar el pedido con status='nuevo' para que el modal de pago lo detecte
+      // pero no se envíe a cocina aún.
+      await _crearActualizarPedido(carrito, 'nuevo', false);
+      
       if (!mounted) return;
 
       // 2. Cerrar el carrito
@@ -1072,8 +1223,13 @@ class _SeleccionProductosScreenState
         ),
       );
 
-      // 5. Si el pago fue completado, generar el ticket y mostrar
+      // 5. Si el pago fue completado, actualizar estado a pendiente, generar el ticket y mostrar
       if (pagoCompletado == true && mounted) {
+        // Enviar a cocina
+        await FirebaseFirestore.instance.collection('pedido').doc(widget.pedidoId).update({
+          'status': 'pendiente',
+        });
+
         await _cargarCarritoDelPedido();
 
         if (!mounted) return;
@@ -1226,7 +1382,6 @@ class _SeleccionProductosScreenState
       final estadoActual = (data?['status'] ?? 'pendiente').toString();
       final pagadoActual = data?['pagado'] == true;
       await _crearActualizarPedido(carrito, estadoActual, pagadoActual);
-      await _cargarCarritoDelPedido();
       if (!mounted) return;
       if (sheetContext.mounted) {
         Navigator.of(sheetContext).pop();
@@ -1240,7 +1395,7 @@ class _SeleccionProductosScreenState
     }
   }
 
-  Future<void> _registrarPago(BuildContext sheetContext) async {
+  Future<void> _registrarPago(BuildContext contextToUse, {bool isBottomSheet = false}) async {
     Map<String, dynamic>? pedidoData;
     try {
       final pedidoSnapshot = await FirebaseFirestore.instance
@@ -1273,8 +1428,8 @@ class _SeleccionProductosScreenState
       return;
     }
     if (!mounted) return;
-    if (sheetContext.mounted) {
-      Navigator.of(sheetContext).pop();
+    if (isBottomSheet && contextToUse.mounted) {
+      Navigator.of(contextToUse).pop();
     }
     try {
       if (!mounted) return;
@@ -1309,6 +1464,7 @@ class _SeleccionProductosScreenState
             ticketId: ticketInfo?['ticketId'] as String?);
       }
     } catch (e) {
+      developer.log('EXCEPCION EN REGISTRAR PAGO: $e', error: e);
       if (!mounted) return;
       _mostrarError(context, 'Error al registrar el pago: $e');
     }
@@ -1332,7 +1488,7 @@ class _SeleccionProductosScreenState
         return false;
       }
       MesaModel? mesaActual;
-      final mesas = ref.read(mesasMeseroProvider);
+      final mesas = ref.read(mesasStreamProvider).value ?? [];
       for (final mesa in mesas) {
         if (mesa.id == mesaIdInt) {
           mesaActual = mesa;
@@ -1352,7 +1508,7 @@ class _SeleccionProductosScreenState
         horaOcupacion: null,
         fechaReserva: null,
       );
-      await ref.read(mesasMeseroProvider.notifier).editarMesa(mesaActualizada);
+      await ref.read(mesaActionsProvider).editarMesa(mesaActualizada);
       return true;
     } catch (e) {
       debugPrint('No se pudo liberar la mesa tras el pago: $e');
@@ -1447,7 +1603,7 @@ class _SeleccionProductosScreenState
     String? clienteNombre,
   }) async {
     try {
-      final mesas = ref.read(mesasMeseroProvider);
+      final mesas = ref.read(mesasStreamProvider).value ?? [];
       MesaModel? mesaActual;
       for (final mesa in mesas) {
         if (mesa.id == mesaIdInt) {
@@ -1464,7 +1620,7 @@ class _SeleccionProductosScreenState
         cliente: clienteNombre ?? mesaActual.cliente,
         horaOcupacion: mesaActual.horaOcupacion ?? DateTime.now(),
       );
-      await ref.read(mesasMeseroProvider.notifier).editarMesa(mesaActualizada);
+      await ref.read(mesaActionsProvider).editarMesa(mesaActualizada);
     } catch (e) {
       debugPrint('No se pudo actualizar la mesa tras cancelacion: $e');
     }
@@ -1632,7 +1788,7 @@ class _SeleccionProductosScreenState
             'tableNumber': etiquetaMesa,
             'meseroId': user?.uid ?? pedidoData?['meseroId'],
             'meseroNombre': user != null
-                ? '${user.nombre} ${user.apellidos}'.trim()
+                ? user.meseroNombreParaPedido()
                 : pedidoData?['meseroNombre'],
             'mesaId': mesaIdInt,
             'mesaNombre': etiquetaMesa,
@@ -1697,18 +1853,18 @@ class _SeleccionProductosScreenState
       return {
         'productId': item.producto.id,
         'name': item.producto.name,
-        'price': item.precioUnitario,
+        'price': item.precioUnitario.value,
         'quantity': item.cantidad,
         'notes': item.notas,
         'adicionales': adicionales.map((a) => a.toMap()).toList(),
       };
     }).toList();
     final subtotal = carrito.fold<double>(0, (accumulator, item) {
-      final precioBase = item.precioUnitario * item.cantidad;
+      final precioBase = item.precioUnitario.value * item.cantidad;
       final precioAdicionales = item.adicionales?.fold<double>(
             0,
             (adicionalTotal, adicional) =>
-                adicionalTotal + (adicional.price * item.cantidad),
+                adicionalTotal + (adicional.price.value * item.cantidad),
           ) ??
           0;
       return accumulator + precioBase + precioAdicionales;
@@ -1745,7 +1901,7 @@ class _SeleccionProductosScreenState
       'mode': orderMode,
       'meseroId': user?.uid,
       'meseroNombre': user != null
-          ? '${user.nombre} ${user.apellidos}'
+          ? user.meseroNombreParaPedido()
           : 'Mesero desconocido',
     };
 
@@ -2051,11 +2207,11 @@ class _SeleccionProductosScreenState
           .get();
 
       final userData = userDoc.data();
-      final nombre = userData?['nombre'] ?? '';
-      final apellidos = userData?['apellidos'] ?? '';
-      final meseroNombre = (nombre.isNotEmpty || apellidos.isNotEmpty)
-          ? '${nombre.trim()} ${apellidos.trim()}'.trim()
-          : 'Usuario desconocido';
+      if (userData == null) {
+        throw Exception('Usuario no encontrado en Firestore');
+      }
+      final actor = UserModel.fromMap(userData, user.uid);
+      final meseroNombre = actor.meseroNombreParaPedido();
 
       // Obtener información de la mesa si existe
       String? mesaId;

@@ -1,10 +1,12 @@
 import 'dart:developer' as developer;
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:restaurante_app/core/value_objects/value_objects.dart';
+export 'package:restaurante_app/core/value_objects/value_objects.dart';
 
 class ItemPedido {
   final String id;
   final String nombre;
-  final double precio;
+  final MoneyAmount precio;
   final int cantidad;
   final String? notas;
   final String? productId;
@@ -29,7 +31,7 @@ class ItemPedido {
   return ItemPedido(
     id: json['productId'] ?? json['id'] ?? '',
     nombre: json['name'] ?? json['nombre'] ?? '',
-    precio: (json['price'] as num?)?.toDouble() ?? 0.0,
+    precio: MoneyAmount((json['price'] as num?)?.toDouble() ?? 0.0),
     cantidad: json['quantity'] ?? json['cantidad'] ?? 1,
     notas: json['notes'] ?? json['notas'],
     productId: json['productId'],
@@ -63,7 +65,7 @@ static List<Map<String, dynamic>>? _parseAdicionales(dynamic adicionalesData) {
     return {
       'id': id,
       'name': nombre,
-      'price': precio,
+      'price': precio.value,
       'quantity': cantidad,
       'notes': notas,
       'productId': productId,
@@ -77,7 +79,7 @@ static List<Map<String, dynamic>>? _parseAdicionales(dynamic adicionalesData) {
   ItemPedido copyWith({
     String? id,
     String? nombre,
-    double? precio,
+    MoneyAmount? precio,
     int? cantidad,
     String? notas,
     String? productId,
@@ -101,11 +103,11 @@ static List<Map<String, dynamic>>? _parseAdicionales(dynamic adicionalesData) {
 
 
 class Pedido {
-  final String id;
+  final OrderId id;
   final String status;
   final String mode;
-  final double subtotal;
-  final double total;
+  final MoneyAmount subtotal;
+  final MoneyAmount total;
   final String? tableNumber; 
   final DateTime? updatedAt;
   final DateTime? createdAt;
@@ -117,7 +119,7 @@ class Pedido {
   final String? meseroId;
   final String? meseroNombre;
 
-  final int? mesaId;           // Número real de la mesa (1, 2, 3, etc.)
+  final TableId mesaId;           // Número real de la mesa (1, 2, 3, etc.)
   final String? mesaNombre;    // "Mesa 3" - información legible
   final String? clienteNombre; // Nombre del cliente para historial
   final String? clienteTelefono; // Telefono del cliente (domicilio / para llevar)
@@ -135,6 +137,7 @@ class Pedido {
     required this.mode,
     required this.subtotal,
     required this.total,
+    required this.mesaId,
     this.tableNumber,
     this.updatedAt,
     this.createdAt,
@@ -145,7 +148,6 @@ class Pedido {
     this.notas,
     this.meseroId,
     this.meseroNombre,
-    this.mesaId,
     this.mesaNombre,
     this.clienteNombre,
     this.clienteTelefono,
@@ -159,21 +161,22 @@ class Pedido {
   String get estado => status;
   String get modo => mode;
   int get mesaIdLegacy {
-    return mesaId ?? 0;
+    return mesaId.value ?? 0;
   }
   String get tableUuid => tableNumber ?? '';
   DateTime get fecha => updatedAt ?? createdAt ?? DateTime.now();
   double? get propina => null;
-  double get totalConPropina => total;
+  double get totalConPropina => total.value;
+  int get totalPreparationTime => items.fold(0, (sum, item) => sum + (item.tiempoPreparacion ?? 0));
 
 
   factory Pedido.fromJson(Map<String, dynamic> json) {
     return Pedido(
-      id: json['id'] ?? '',
+      id: OrderId(json['id'] ?? ''),
       status: json['status'] ?? 'pendiente',
       mode: json['mode'] ?? 'mesa',
-      subtotal: (json['subtotal'] as num?)?.toDouble() ?? 0.0,
-      total: (json['total'] as num?)?.toDouble() ?? 0.0,
+      subtotal: MoneyAmount((json['subtotal'] as num?)?.toDouble() ?? 0.0),
+      total: MoneyAmount((json['total'] as num?)?.toDouble() ?? 0.0),
       tableNumber: json['tableNumber'],
       updatedAt: json['updatedAt'] != null
           ? (json['updatedAt'] as Timestamp).toDate()
@@ -190,7 +193,7 @@ class Pedido {
       meseroId: json['meseroId'],
       meseroNombre: json['meseroNombre'],
       // ✅ Nuevos campos:
-      mesaId: json['mesaId'] as int?,
+      mesaId: TableId(json['mesaId'] as int?),
       mesaNombre: json['mesaNombre'],
       clienteNombre: json['clienteNombre'],
       clienteTelefono: json['clienteTelefono'] ??
@@ -213,11 +216,11 @@ class Pedido {
 
   Map<String, dynamic> toJson() {
     return {
-      'id': id,
+      'id': id.value,
       'status': status,
       'mode': mode,
-      'subtotal': subtotal,
-      'total': total,
+      'subtotal': subtotal.value,
+      'total': total.value,
       'tableNumber': tableNumber,
       'updatedAt': updatedAt != null ? Timestamp.fromDate(updatedAt!) : null,
       'createdAt': createdAt != null ? Timestamp.fromDate(createdAt!) : null,
@@ -229,7 +232,7 @@ class Pedido {
       'notas': notas,
       'meseroId': meseroId,
       'meseroNombre': meseroNombre,
-      'mesaId': mesaId,
+      'mesaId': mesaId.value,
       'mesaNombre': mesaNombre,
       'clienteNombre': clienteNombre,
       if (clienteTelefono != null && clienteTelefono!.isNotEmpty)
@@ -319,10 +322,122 @@ class PedidoAdicion {
   }
 }
 
-enum EstadoPedido {
-  pendiente,
-  preparando, // Cambié 'enPreparacion' por 'preparando' para coincidir con Firestore
-  terminado,  // Cambié 'listo' por 'terminado' para coincidir con Firestore
-  entregado,
-  cancelado,
+abstract class PedidoStatus {
+  static const String nuevo = 'nuevo';
+  static const String pendiente = 'pendiente';
+  static const String preparando = 'preparando';
+  static const String terminado = 'terminado';
+  static const String entregado = 'entregado';
+  static const String pagado = 'pagado';
+  static const String cancelado = 'cancelado';
+
+  static String label(String s) {
+    switch (s.toLowerCase()) {
+      case nuevo: return 'Nuevo';
+      case pendiente: return 'Pendiente';
+      case preparando: return 'En preparación';
+      case terminado: return 'Terminado';
+      case entregado: return 'Entregado';
+      case pagado: return 'Pagado';
+      case cancelado: return 'Cancelado';
+      default: return s;
+    }
+  }
+
+  static int color(String s) {
+    switch (s.toLowerCase()) {
+      case pendiente: return 0xFFF97316;
+      case preparando: return 0xFFF59E0B;
+      case terminado: return 0xFF10B981;
+      case entregado: return 0xFF38BDF8;
+      case pagado: return 0xFF8B5CF6;
+      case cancelado: return 0xFF94A3B8;
+      default: return 0xFF64748B;
+    }
+  }
+}
+
+abstract class PaymentStatus {
+  static const String pending = 'pending';
+  static const String paid = 'paid';
+  static const String voided = 'void';
+
+  static String label(String s) {
+    switch (s.toLowerCase()) {
+      case pending: return 'Pendiente';
+      case paid: return 'Pagado';
+      case voided: return 'Anulado';
+      default: return s;
+    }
+  }
+}
+
+
+abstract class UserRole {
+  static const String admin = 'admin';
+  static const String mesero = 'mesero';
+  static const String cocinero = 'cocinero';
+}
+
+abstract class MesaEstado {
+  static const String disponible = 'disponible';
+  static const String ocupada = 'ocupada';
+  static const String reservada = 'reservada';
+
+  static String label(String s) {
+    switch (s.toLowerCase()) {
+      case disponible: return 'Disponible';
+      case ocupada: return 'Ocupada';
+      case reservada: return 'Reservada';
+      default: return s;
+    }
+  }
+
+  static int color(String s) {
+    switch (s.toLowerCase()) {
+      case disponible: return 0xFF34D399;
+      case ocupada: return 0xFFF59E0B;
+      case reservada: return 0xFF60A5FA;
+      default: return 0xFF94A3B8;
+    }
+  }
+}
+
+extension PedidoFormatting on Pedido {
+  String get friendlyId => id.short;
+
+  String get timeDisplay {
+    final now = DateTime.now();
+    final reference = createdAt ?? now;
+    final difference = now.difference(reference);
+
+    if (difference.inMinutes < 1) {
+      return 'Hace instantes';
+    } else if (difference.inMinutes < 60) {
+      return 'Hace ${difference.inMinutes} min';
+    } else if (difference.inHours < 24) {
+      final minutes = difference.inMinutes % 60;
+      return 'Hace ${difference.inHours}h ${minutes}m';
+    } else {
+      final days = difference.inDays;
+      return 'Hace ${days}d';
+    }
+  }
+
+  String get createdDisplay {
+    final date = createdAt ?? updatedAt ?? DateTime.now();
+    return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+  }
+
+  int get totalPreparationTime {
+    int totalTime = 0;
+    for (final item in items) {
+      if (item.tiempoPreparacion != null && item.tiempoPreparacion! > 0) {
+        totalTime += (item.tiempoPreparacion! * item.cantidad).toInt();
+      } else {
+        totalTime += (15 * item.cantidad).toInt();
+      }
+    }
+    return totalTime;
+  }
 }
