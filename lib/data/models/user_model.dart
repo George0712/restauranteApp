@@ -77,9 +77,9 @@ class UserModel {
   String meseroNombreParaPedido() {
     final nombreCompleto = '$nombre $apellidos'.trim();
     if (rol.toLowerCase() == 'admin') {
+      if (nombreCompleto.isNotEmpty) return nombreCompleto;
       final u = username.trim();
       if (u.isNotEmpty) return u;
-      if (nombreCompleto.isNotEmpty) return nombreCompleto;
       return 'Admin';
     }
     if (nombreCompleto.isNotEmpty) return nombreCompleto;

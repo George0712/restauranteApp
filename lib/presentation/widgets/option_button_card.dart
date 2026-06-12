@@ -8,12 +8,12 @@ class OptionButtonCard extends ConsumerStatefulWidget {
   final VoidCallback onTap;
 
   const OptionButtonCard({
-    Key? key,
+    super.key,
     required this.icon,
     required this.text,
     required this.color,
     required this.onTap,
-  }) : super(key: key);
+  });
 
   @override
   ConsumerState<OptionButtonCard> createState() => _OptionButtonCardState();

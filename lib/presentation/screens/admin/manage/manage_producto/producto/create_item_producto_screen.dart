@@ -50,37 +50,6 @@ class _CreateItemProductScreenState
     if (!isEditing) {
       _initializeFields();
     }
-
-    final registerProductController =
-        ref.read(registerProductoControllerProvider);
-    registerProductController.nombreController.addListener(_validateFields);
-    registerProductController.precioController.addListener(_validateFields);
-    registerProductController.tiempoPreparacionController
-        .addListener(_validateFields);
-    registerProductController.ingredientesController
-        .addListener(_validateFields);
-  }
-
-  @override
-  void dispose() {
-    // Eliminar listeners para evitar memory leaks
-    final registerProductController =
-        ref.read(registerProductoControllerProvider);
-    registerProductController.nombreController.removeListener(_validateFields);
-    registerProductController.precioController.removeListener(_validateFields);
-    registerProductController.tiempoPreparacionController
-        .removeListener(_validateFields);
-    registerProductController.ingredientesController
-        .removeListener(_validateFields);
-    super.dispose();
-  }
-
-  void _validateFields() {
-    if (!mounted) return;
-    final registerProductController =
-        ref.read(registerProductoControllerProvider);
-    final isValid = registerProductController.areFieldsValid();
-    ref.read(isValidFieldsProvider.notifier).state = isValid;
   }
 
   // Método para inicializar campos sin setState (para usar en initState)
@@ -99,9 +68,6 @@ class _CreateItemProductScreenState
 
     // Resetear formulario
     _formKey.currentState?.reset();
-
-    // Resetear validación
-    ref.read(isValidFieldsProvider.notifier).state = false;
 
     // Limpiar imagen después del frame actual para evitar modificar el provider durante el build
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -129,9 +95,6 @@ class _CreateItemProductScreenState
 
     // Resetear formulario
     _formKey.currentState?.reset();
-
-    // Resetear validación
-    ref.read(isValidFieldsProvider.notifier).state = false;
 
     // Limpiar imagen después del frame actual
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -172,11 +135,6 @@ class _CreateItemProductScreenState
 
     // Limpiar imagen del provider para mostrar la original
     ref.read(profileImageProvider.notifier).clearImage();
-
-    // Forzar validación después de cargar
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _validateFields();
-    });
   }
 
   Future<void> _handleImageSelection() async {
@@ -384,7 +342,6 @@ class _CreateItemProductScreenState
     final registerProductController =
         ref.watch(registerProductoControllerProvider);
     final categoryAsync = ref.watch(categoryDisponibleProvider);
-    final areFieldsValid = ref.watch(isValidFieldsProvider);
     final profileImage = ref.watch(profileImageProvider);
     final theme = Theme.of(context);
     final size = MediaQuery.of(context).size;
@@ -632,7 +589,7 @@ class _CreateItemProductScreenState
                             }
 
                             return DropdownButtonFormField<String>(
-                              value: validatedCategory,
+                              initialValue: validatedCategory,
                               hint: Text(
                                 AppStrings.category,
                                 style: TextStyle(
@@ -698,6 +655,13 @@ class _CreateItemProductScreenState
                                   horizontal: 20,
                                   vertical: 18,
                                 ),
+                                errorStyle: const TextStyle(
+                                  color: Color(0xFFEF4444),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  height: 1.2,
+                                ),
+                                errorMaxLines: 2,
                               ),
                               items: categories.map((category) {
                                 return DropdownMenuItem<String>(
@@ -834,11 +798,7 @@ class _CreateItemProductScreenState
                       ),
                       const SizedBox(width: 12),
                       ElevatedButton(
-                        onPressed: (_isLoading ||
-                                !areFieldsValid ||
-                                !(_formKey.currentState?.validate() ?? false))
-                            ? null
-                            : _handleSubmit,
+                        onPressed: _isLoading ? null : _handleSubmit,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF8B5CF6),
                           disabledBackgroundColor:

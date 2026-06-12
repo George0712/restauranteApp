@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 import 'package:restaurante_app/core/helpers/snackbar_helper.dart';
 import 'package:restaurante_app/data/models/mesa_model.dart';
 import 'package:restaurante_app/presentation/providers/admin/admin_provider.dart';
+import 'package:restaurante_app/presentation/providers/mesero/mesa_cleanup_provider.dart';
 
 class AdminMesasScreen extends ConsumerStatefulWidget {
   const AdminMesasScreen({super.key});
@@ -16,13 +16,6 @@ class AdminMesasScreen extends ConsumerStatefulWidget {
 class _AdminMesasScreenState extends ConsumerState<AdminMesasScreen>
     with TickerProviderStateMixin {
   String filtro = 'Todas';
-  final ScrollController _scrollController = ScrollController();
-
-  @override
-  void dispose() {
-    _scrollController.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -114,7 +107,7 @@ class _AdminMesasScreenState extends ConsumerState<AdminMesasScreen>
                           ),
                         ),
                         const SizedBox(height: 24),
-                        _buildGridMesas(mesasFiltradas, isTablet),
+                        _buildGridMesas(mesasFiltradas),
                         const SizedBox(height: 24),
                       ],
                     ),
@@ -199,27 +192,41 @@ class _AdminMesasScreenState extends ConsumerState<AdminMesasScreen>
     );
   }
 
-  Widget _buildGridMesas(List<MesaModel> mesas, bool isTablet) {
-    return GridView.builder(
-      controller: _scrollController,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      padding: EdgeInsets.zero,
-      itemCount: mesas.length,
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: isTablet ? 4 : 2,
-        childAspectRatio: 0.54,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-      ),
-      itemBuilder: (context, index) {
-        final mesa = mesas[index];
-        return _buildMesaCard(mesa);
+  Widget _buildGridMesas(List<MesaModel> mesas) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final crossAxisCount = _gridColumnCount(width);
+        const spacing = 10.0;
+        final tileWidth =
+            (width - spacing * (crossAxisCount - 1)) / crossAxisCount;
+        final compact = tileWidth < 168;
+
+        return Wrap(
+          spacing: spacing,
+          runSpacing: spacing,
+          children: mesas
+              .map(
+                (mesa) => SizedBox(
+                  width: tileWidth,
+                  child: _buildMesaCard(mesa, compact: compact),
+                ),
+              )
+              .toList(),
+        );
       },
     );
   }
 
-  Widget _buildMesaCard(MesaModel mesa) {
+  int _gridColumnCount(double width) {
+    if (width >= 1200) return 4;
+    if (width >= 900) return 3;
+    if (width >= 600) return 3;
+    if (width < 340) return 1;
+    return 2;
+  }
+
+  Widget _buildMesaCard(MesaModel mesa, {required bool compact}) {
     const headerGradient = LinearGradient(
       colors: [
         Color(0xFF8B5CF6),
@@ -229,7 +236,17 @@ class _AdminMesasScreenState extends ConsumerState<AdminMesasScreen>
       end: Alignment.bottomRight,
     );
 
-    final reservaTexto = _buildReservaTexto(mesa);
+    final borderRadius = compact ? 14.0 : 16.0;
+    final headerPadding = compact
+        ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
+        : const EdgeInsets.symmetric(horizontal: 12, vertical: 10);
+    final bodyPadding = compact
+        ? const EdgeInsets.fromLTRB(10, 8, 10, 8)
+        : const EdgeInsets.fromLTRB(12, 10, 12, 10);
+    final titleSize = compact ? 14.0 : 15.0;
+    final capacitySize = compact ? 18.0 : 20.0;
+    final secondarySize = compact ? 10.0 : 11.0;
+    final referencia = _buildReferenciaMesa(mesa);
 
     return GestureDetector(
       onTap: () => _mostrarOpcionesMesa(mesa),
@@ -244,7 +261,7 @@ class _AdminMesasScreenState extends ConsumerState<AdminMesasScreen>
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(borderRadius),
           border: Border.all(
             color: Colors.white.withValues(alpha: 0.08),
             width: 1.2,
@@ -252,89 +269,181 @@ class _AdminMesasScreenState extends ConsumerState<AdminMesasScreen>
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.25),
-              blurRadius: 16,
-              offset: const Offset(0, 6),
+              blurRadius: compact ? 10 : 14,
+              offset: const Offset(0, 4),
             ),
           ],
         ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-              decoration: const BoxDecoration(
+              padding: headerPadding,
+              decoration: BoxDecoration(
                 gradient: headerGradient,
                 borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(18),
-                  topRight: Radius.circular(18),
+                  topLeft: Radius.circular(borderRadius),
+                  topRight: Radius.circular(borderRadius),
                 ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'Mesa ${mesa.id.toString()}',
-                    style: const TextStyle(
-                      fontSize: 18,
+                    'Mesa ${mesa.id}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: titleSize,
                       fontWeight: FontWeight.w700,
                       color: Colors.white,
                     ),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 2),
                   Text(
-                    'Gestión de capacidad',
+                    referencia,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.75),
-                      fontSize: 12,
+                      color: Colors.white.withValues(alpha: 0.72),
+                      fontSize: secondarySize,
                       fontWeight: FontWeight.w500,
+                      letterSpacing: 0.4,
                     ),
                   ),
                 ],
               ),
             ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildAdminMesaDetail(
-                      icon: Icons.people_alt_outlined,
-                      label: 'Capacidad',
-                      value: '${mesa.capacidad} personas',
-                    ),
-                    const SizedBox(height: 14),
-                    _buildAdminMesaDetail(
-                      icon: Icons.qr_code_2,
-                      label: 'Referencia interna',
-                      value: _buildReferenciaMesa(mesa),
-                    ),
-                    const SizedBox(height: 14),
-                    _buildAdminMesaDetail(
-                      icon: Icons.event_available_outlined,
-                      label: 'Próxima reserva',
-                      value: reservaTexto,
-                    ),
-                    const Spacer(),
-                    const Divider(color: Colors.white12, height: 1),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Toca para editar detalles',
-                      style: TextStyle(
-                        color: Colors.white54,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        overflow: TextOverflow.ellipsis,
+            Padding(
+              padding: bodyPadding,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Container(
+                        height: compact ? 28 : 32,
+                        width: compact ? 28 : 32,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(
+                          Icons.people_alt_outlined,
+                          color: Colors.white70,
+                          size: compact ? 15 : 17,
+                        ),
                       ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Capacidad',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.6),
+                                fontSize: secondarySize,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            Text(
+                              '${mesa.capacidad} personas',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: capacitySize,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: compact ? 6 : 8),
+                  _buildEstadoChip(mesa.estado, compact: compact),
+                  SizedBox(height: compact ? 8 : 10),
+                  Text(
+                    'Toca para editar',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white54,
+                      fontSize: secondarySize,
+                      fontWeight: FontWeight.w600,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ],
         ),
       ),
     );
+  }
+
+  Widget _buildEstadoChip(String estado, {required bool compact}) {
+    final color = _colorPorEstado(estado);
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 8 : 10,
+        vertical: compact ? 4 : 5,
+      ),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Text(
+        _estadoLabel(estado),
+        style: TextStyle(
+          color: color,
+          fontSize: compact ? 10 : 11,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
+  String _estadoLabel(String estado) {
+    switch (estado.toLowerCase()) {
+      case 'ocupada':
+        return 'Ocupada';
+      case 'reservada':
+        return 'Reservada';
+      default:
+        return 'Disponible';
+    }
+  }
+
+  Color _colorPorEstado(String estado) {
+    switch (estado.toLowerCase()) {
+      case 'ocupada':
+        return const Color(0xFFF87171);
+      case 'reservada':
+        return const Color(0xFFFBBF24);
+      default:
+        return const Color(0xFF34D399);
+    }
+  }
+
+  String _buildReferenciaMesa(MesaModel mesa) {
+    final id = mesa.docId;
+    if (id == null || id.trim().isEmpty) {
+      return 'Pendiente de sincronización';
+    }
+    return id.length <= 6
+        ? id.toUpperCase()
+        : id.substring(id.length - 6).toUpperCase();
   }
 
   Widget _buildAdminMesaDetail({
@@ -346,30 +455,34 @@ class _AdminMesasScreenState extends ConsumerState<AdminMesasScreen>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
-          height: 34,
-          width: 34,
+          height: 32,
+          width: 32,
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(8),
           ),
-          child: Icon(icon, color: Colors.white70, size: 18),
+          child: Icon(icon, color: Colors.white70, size: 16),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 10),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.65),
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               Text(
                 value,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 14,
@@ -381,31 +494,6 @@ class _AdminMesasScreenState extends ConsumerState<AdminMesasScreen>
         ),
       ],
     );
-  }
-
-  String _buildReferenciaMesa(MesaModel mesa) {
-    final id = mesa.docId;
-    if (id == null || id.trim().isEmpty) {
-      return 'Pendiente de sincronizaci�n';
-    }
-    return id.length <= 6
-        ? id.toUpperCase()
-        : id.substring(id.length - 6).toUpperCase();
-  }
-
-  String _buildReservaTexto(MesaModel mesa) {
-    final fecha = mesa.fechaReserva;
-    if (fecha == null) {
-      return 'Sin reservas programadas';
-    }
-
-    final hora = mesa.tiempo;
-    final fechaFormateada = DateFormat('dd MMM yyyy', 'es').format(fecha);
-
-    if (hora != null && hora.trim().isNotEmpty) {
-      return '$fechaFormateada • $hora';
-    }
-    return fechaFormateada;
   }
 
   void _mostrarOpcionesMesa(MesaModel mesa) {
@@ -492,12 +580,20 @@ class _AdminMesasScreenState extends ConsumerState<AdminMesasScreen>
             value: _buildReferenciaMesa(mesa),
           ),
           const SizedBox(height: 12),
-          _buildAdminMesaDetail(
-            icon: Icons.event_available_outlined,
-            label: 'Próxima reserva',
-            value: _buildReservaTexto(mesa),
-          ),
+          _buildEstadoChip(mesa.estado, compact: false),
           const SizedBox(height: 24),
+          if (_puedeLiberar(mesa)) ...[
+            SizedBox(
+              width: double.infinity,
+              child: _buildBotonOpcionAdmin(
+                'Liberar mesa',
+                Icons.lock_open_outlined,
+                Colors.orange,
+                () => _confirmarLiberacion(mesa),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           Row(
             children: [
               Expanded(
@@ -583,6 +679,79 @@ class _AdminMesasScreenState extends ConsumerState<AdminMesasScreen>
             context.pop();
           }
         },
+      ),
+    );
+  }
+
+  bool _puedeLiberar(MesaModel mesa) {
+    final estado = mesa.estado.toLowerCase();
+    return estado == 'ocupada' || estado == 'reservada';
+  }
+
+  void _confirmarLiberacion(MesaModel mesa) {
+    Navigator.pop(context);
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF1A1A2E),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+        title: const Row(
+          children: [
+            Icon(Icons.lock_open_outlined, color: Colors.orange, size: 28),
+            SizedBox(width: 12),
+            Text(
+              'Liberar Mesa',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          '¿Desea liberar la Mesa ${mesa.id}? Se cancelará el pedido activo si existe.',
+          style: const TextStyle(color: Colors.white70, fontSize: 16),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text(
+              'Cancelar',
+              style: TextStyle(color: Colors.white70),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(dialogContext);
+
+              final mesaController = ref.read(mesaControllerProvider);
+              final cleanupService = ref.read(mesaCleanupServiceProvider);
+              final error = await mesaController.liberarMesa(
+                mesa,
+                cleanupService,
+              );
+
+              if (!mounted) return;
+              if (error == null) {
+                SnackbarHelper.showSuccess('Mesa ${mesa.id} liberada');
+              } else {
+                SnackbarHelper.showError(error);
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.orange,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            child: const Text(
+              'Liberar',
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
+        ],
       ),
     );
   }

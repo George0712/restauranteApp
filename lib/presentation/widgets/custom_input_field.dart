@@ -24,6 +24,7 @@ class CustomInputField extends StatelessWidget {
   final Color? fillColor;
   final Color? borderColor;
   final Color? focusedBorderColor;
+  final AutovalidateMode? autovalidateMode;
 
   const CustomInputField({
     super.key,
@@ -49,6 +50,7 @@ class CustomInputField extends StatelessWidget {
     this.fillColor,
     this.borderColor,
     this.focusedBorderColor,
+    this.autovalidateMode,
   });
 
   @override
@@ -59,6 +61,10 @@ class CustomInputField extends StatelessWidget {
     return TextFormField(
       controller: controller,
       validator: validator,
+      autovalidateMode: autovalidateMode ??
+          (validator != null
+              ? AutovalidateMode.onUserInteraction
+              : AutovalidateMode.disabled),
       keyboardType: keyboardType,
       obscureText: obscureText ?? false,
       enabled: enabled,

@@ -24,29 +24,47 @@ class _CreateCredentialsCocineroState
   @override
   void initState() {
     super.initState();
-    final registerUserController = ref.read(registerUserControllerProvider);
-    registerUserController.userNameController.addListener(_validateFields);
-    registerUserController.emailController.addListener(_validateFields);
-    registerUserController.passwordController.addListener(_validateFields);
   }
 
-  void _validateFields() {
-    if (!mounted) return;
-    final registerUserController = ref.read(registerUserControllerProvider);
-    final isValid = registerUserController.areFieldsAccesDataValid();
-    ref.read(isCredentialsValidProvider.notifier).state = isValid;
-  }
+  Future<void> _handleSave() async {
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      SnackbarHelper.showWarning(
+          'Por favor corrige los errores en el formulario');
+      return;
+    }
 
-  @override
-  void dispose() {
-    super.dispose();
+    final registerUserController = ref.read(registerUserControllerProvider);
+    final tempUser = ref.read(userTempProvider);
+
+    if (tempUser == null) {
+      SnackbarHelper.showWarning('Falta información de contacto');
+      return;
+    }
+
+    try {
+      await registerUserController.registrarUsuario(
+        ref,
+        nombre: tempUser.nombre,
+        apellidos: tempUser.apellidos,
+        telefono: tempUser.telefono,
+        direccion: tempUser.direccion,
+        username: registerUserController.userNameController.text.trim(),
+        email: registerUserController.emailController.text.trim(),
+        password: registerUserController.passwordController.text.trim(),
+        rol: tempUser.rol,
+      );
+      if (!mounted) return;
+      context.pop();
+      context.pop();
+      context.pushReplacement('/admin/manage/cocinero');
+    } catch (e) {
+      SnackbarHelper.showError('Error: ${e.toString()}');
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final registerUserController = ref.watch(registerUserControllerProvider);
-    final areFieldsValid = ref.watch(isCredentialsValidProvider);
-    final tempUser = ref.watch(userTempProvider);
     final size = MediaQuery.of(context).size;
     final isTablet = size.width > 600;
 
@@ -186,43 +204,7 @@ class _CreateCredentialsCocineroState
                         ),
                         const SizedBox(width: 12),
                         ElevatedButton(
-                          onPressed: areFieldsValid &&
-                                  (_formKey.currentState?.validate() ?? false)
-                              ? () async {
-                                  if (tempUser == null) {
-                                    SnackbarHelper.showWarning(
-                                        'Falta información de contacto');
-                                    return;
-                                  }
-                                  try {
-                                    await registerUserController
-                                        .registrarUsuario(
-                                      ref,
-                                      nombre: tempUser.nombre,
-                                      apellidos: tempUser.apellidos,
-                                      telefono: tempUser.telefono,
-                                      direccion: tempUser.direccion,
-                                      username: registerUserController
-                                          .userNameController.text
-                                          .trim(),
-                                      email: registerUserController
-                                          .emailController.text
-                                          .trim(),
-                                      password: registerUserController
-                                          .passwordController.text
-                                          .trim(),
-                                      rol: tempUser.rol,
-                                    );
-                                    context.pop();
-                                    context.pop();
-                                    context.pushReplacement(
-                                        '/admin/manage/cocinero');
-                                  } catch (e) {
-                                    SnackbarHelper.showError(
-                                        'Error: ${e.toString()}');
-                                  }
-                                }
-                              : null,
+                          onPressed: _handleSave,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFF8B5CF6),
                             disabledBackgroundColor:

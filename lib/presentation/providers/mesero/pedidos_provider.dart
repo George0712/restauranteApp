@@ -209,7 +209,8 @@ Stream<String?> _meseroActiveUidStream() {
         .map((snap) {
       if (!snap.exists) return null;
       final rol = (snap.data()?['rol'] ?? '').toString().toLowerCase();
-      return rol == 'mesero' ? authUser.uid : null;
+      // Permitir que admins también accedan a su historial de pedidos y métricas.
+      return (rol == 'mesero' || rol == 'admin') ? authUser.uid : null;
     });
   });
 }

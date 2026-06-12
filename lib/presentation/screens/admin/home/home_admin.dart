@@ -14,6 +14,7 @@ import 'package:iconify_flutter/icons/ri.dart';
 import 'package:intl/intl.dart';
 
 import 'package:restaurante_app/core/constants/app_strings.dart';
+import 'package:restaurante_app/core/utils/currency_formatter.dart';
 import 'package:restaurante_app/presentation/providers/admin/admin_provider.dart';
 import 'package:restaurante_app/data/models/notification_model.dart';
 import 'package:restaurante_app/presentation/providers/notification/notification_provider.dart';
@@ -32,8 +33,6 @@ class HomeAdminScreen extends ConsumerStatefulWidget {
 class _HomeAdminScreenState extends ConsumerState<HomeAdminScreen> {
   StreamSubscription<AppNotification>? _notificationSubscription;
   final AudioPlayer _audioPlayer = AudioPlayer();
-  final NumberFormat _currencyFormat =
-      NumberFormat.currency(locale: 'es_CO', symbol: '\$');
 
   static const Map<String, String> _statusLabels = {
     'pendiente': 'Pendiente',
@@ -410,7 +409,7 @@ class _HomeAdminScreenState extends ConsumerState<HomeAdminScreen> {
               subtitle: 'Ingresos generados hoy',
               icon: Icons.stacked_line_chart,
               color: const Color(0xFF38BDF8),
-              formatter: (value) => _currencyFormat.format(value),
+              formatter: (value) => CurrencyFormatter.format(value),
             ),
           ),
           SizedBox(
@@ -421,7 +420,7 @@ class _HomeAdminScreenState extends ConsumerState<HomeAdminScreen> {
               subtitle: 'Valor por orden',
               icon: Icons.account_balance_wallet_outlined,
               color: const Color(0xFF4ADE80),
-              formatter: (value) => _currencyFormat.format(value),
+              formatter: (value) => CurrencyFormatter.format(value),
             ),
           ),
           SizedBox(
@@ -986,7 +985,7 @@ class _HomeAdminScreenState extends ConsumerState<HomeAdminScreen> {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text(
-                          _currencyFormat.format(product.total),
+                          CurrencyFormatter.format(product.total),
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 14,

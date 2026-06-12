@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:audioplayers/audioplayers.dart';
 
@@ -238,6 +237,7 @@ class _HomeMeseroScreenState extends ConsumerState<HomeMeseroScreen> {
                            (orderStats[PedidoStatus.preparando] ?? 0);
 
     int entregasListas = (orderStats[PedidoStatus.terminado] ?? 0) +
+                        (orderStats[PedidoStatus.completado] ?? 0) +
                         (orderStats[PedidoStatus.entregado] ?? 0);
 
     final stats = [
@@ -520,26 +520,11 @@ class _HomeMeseroScreenState extends ConsumerState<HomeMeseroScreen> {
         LayoutBuilder(
           builder: (context, constraints) {
             const spacing = 14.0;
-            const minTileWidth = 180.0;
-
-            final textScale =
-                MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.3);
-
-            // Mantiene 2 columnas en móviles y crece según el ancho real (sin depender de un umbral rígido)
-            final crossAxisCount =
-                ((constraints.maxWidth + spacing) / (minTileWidth + spacing))
-                    .floor()
-                    .clamp(2, 4);
-
+            final crossAxisCount = isTablet ? 4 : 2;
             final tileWidth =
-                (constraints.maxWidth - (spacing * (crossAxisCount - 1))) /
+                (constraints.maxWidth - spacing * (crossAxisCount - 1)) /
                     crossAxisCount;
-
-            // Altura objetivo basada en el contenido (icono + texto + padding)
-            final baseHeight = isTablet ? 122.0 : 82.0;
-            final desiredHeight =
-                math.max(baseHeight * textScale, tileWidth * 0.45);
-
+            final desiredHeight = isTablet ? 96.0 : 88.0;
             final aspectRatio = tileWidth / desiredHeight;
 
             return GridView.builder(
@@ -814,6 +799,8 @@ class _QuickActionCard extends StatelessWidget {
       fontSize: isTablet ? 18 : 16,
       fontWeight: FontWeight.w700,
     );
+    final iconScale = isTablet ? 1.0 : 0.82;
+    final fontSize = isTablet ? 13.0 : 12.0;
 
     return GestureDetector(
       onTap: action.onTap,
@@ -821,8 +808,8 @@ class _QuickActionCard extends StatelessWidget {
         opacity: action.isEnabled ? 1.0 : 0.4,
         child: Container(
           padding: EdgeInsets.symmetric(
-            horizontal: isTablet ? 18 : 14,
-            vertical: isTablet ? 16 : 14,
+            horizontal: isTablet ? 12 : 8,
+            vertical: isTablet ? 12 : 10,
           ),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),

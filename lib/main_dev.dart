@@ -6,6 +6,7 @@ import 'package:restaurante_app/core/config/app_config.dart';
 import 'package:restaurante_app/core/helpers/snackbar_helper.dart';
 import 'package:restaurante_app/core/theme/app_theme.dart';
 import 'package:restaurante_app/firebase_options_dev.dart';
+import 'package:restaurante_app/presentation/providers/mesero/mesa_cleanup_provider.dart';
 import 'routes/app_routes.dart';
 
 Future<void> main() async {
@@ -26,11 +27,13 @@ Future<void> main() async {
   runApp(const ProviderScope(child: MyApp()));
 }
 
-class MyApp extends StatelessWidget {
+class MyApp extends ConsumerWidget {
   const MyApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(mesaCleanupSchedulerProvider);
+
     return MaterialApp.router(
       title: 'Restaurante App - DEV',
       theme: AppTheme.lightTheme,

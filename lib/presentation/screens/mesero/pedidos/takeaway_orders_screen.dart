@@ -403,7 +403,7 @@ class _TakeawayOrdersScreenState extends ConsumerState<TakeawayOrdersScreen> {
         'createdAt': timestamp,
         'updatedAt': timestamp,
         'meseroId': user.uid,
-        'meseroNombre': user.meseroNombreParaPedido(),
+      'meseroNombre': user.meseroNombreParaPedido(),
       };
 
       await FirebaseFirestore.instance

@@ -327,6 +327,7 @@ abstract class PedidoStatus {
   static const String pendiente = 'pendiente';
   static const String preparando = 'preparando';
   static const String terminado = 'terminado';
+  static const String completado = 'completado';
   static const String entregado = 'entregado';
   static const String pagado = 'pagado';
   static const String cancelado = 'cancelado';
@@ -337,6 +338,7 @@ abstract class PedidoStatus {
       case pendiente: return 'Pendiente';
       case preparando: return 'En preparación';
       case terminado: return 'Terminado';
+      case completado: return 'Completado';
       case entregado: return 'Entregado';
       case pagado: return 'Pagado';
       case cancelado: return 'Cancelado';

@@ -1840,10 +1840,13 @@ class _SeleccionProductosScreenState
     final adicionalesAsync = await ref.read(additionalProvider.future);
     // Obtener informacion del mesero
     UserModel? user;
+    bool isAdmin = false;
     try {
       user = await ref.read(userModelProvider.future);
+      isAdmin = user?.rol.toLowerCase() == 'admin';
     } catch (e) {
       user = null;
+      isAdmin = ref.read(isAdminProvider);
     }
     // ... codigo de items y totales igual ...
     final items = carrito.map((item) {
@@ -1902,7 +1905,7 @@ class _SeleccionProductosScreenState
       'meseroId': user?.uid,
       'meseroNombre': user != null
           ? user.meseroNombreParaPedido()
-          : 'Mesero desconocido',
+          : (isAdmin ? 'Admin' : 'Mesero desconocido'),
     };
 
     // Solo agregar timestamps si es un pedido nuevo

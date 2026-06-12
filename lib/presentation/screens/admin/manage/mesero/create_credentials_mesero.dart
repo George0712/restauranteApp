@@ -29,10 +29,6 @@ class _CreateCredentialsMeseroState
 
     final controller = ref.read(registerUserControllerProvider);
 
-    controller.userNameController.addListener(_validateFields);
-    controller.emailController.addListener(_validateFields);
-    controller.passwordController.addListener(_validateFields);
-
     if (widget.user != null) {
       controller.userNameController.text = widget.user!.username;
       controller.emailController.text = widget.user!.email;
@@ -44,18 +40,49 @@ class _CreateCredentialsMeseroState
     }
   }
 
-  void _validateFields() {
-    if (!mounted) return;
+  Future<void> _handleSave() async {
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      SnackbarHelper.showWarning(
+          'Por favor corrige los errores en el formulario');
+      return;
+    }
+
+    const rutaDestino = '/admin/manage/mesero';
     final registerUserController = ref.read(registerUserControllerProvider);
-    final isValid = registerUserController.areFieldsAccesDataValid();
-    ref.read(isCredentialsValidProvider.notifier).state = isValid;
+    final tempUser = ref.read(userTempProvider);
+
+    if (tempUser == null) {
+      SnackbarHelper.showWarning('Falta información de contacto');
+      return;
+    }
+
+    if (widget.user == null) {
+      final res = await registerUserController.registrarUsuario(
+        ref,
+        nombre: tempUser.nombre,
+        apellidos: tempUser.apellidos,
+        telefono: tempUser.telefono,
+        direccion: tempUser.direccion,
+        username: registerUserController.userNameController.text.trim(),
+        email: registerUserController.emailController.text.trim(),
+        password: registerUserController.passwordController.text.trim(),
+        rol: tempUser.rol,
+      );
+      if (!mounted) return;
+      if (res == null) {
+        ref.read(userTempProvider.notifier).state = null;
+        context.pop();
+        context.pop();
+        context.pushReplacement(rutaDestino);
+      } else {
+        SnackbarHelper.showError('Error: $res');
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final registerUserController = ref.watch(registerUserControllerProvider);
-    final areFieldsValid = ref.watch(isCredentialsValidProvider);
-    final tempUser = ref.watch(userTempProvider);
     final size = MediaQuery.of(context).size;
     final isTablet = size.width > 600;
 
@@ -207,47 +234,7 @@ class _CreateCredentialsMeseroState
                         ),
                         const SizedBox(width: 12),
                         ElevatedButton(
-                          onPressed: areFieldsValid &&
-                                  (_formKey.currentState?.validate() ?? false)
-                              ? () async {
-                                  const rutaDestino = "/admin/manage/mesero";
-                                  if (tempUser == null) {
-                                    SnackbarHelper.showWarning(
-                                        'Falta información de contacto');
-                                    return;
-                                  }
-                                  if (widget.user == null) {
-                                    final res = await registerUserController
-                                        .registrarUsuario(
-                                      ref,
-                                      nombre: tempUser.nombre,
-                                      apellidos: tempUser.apellidos,
-                                      telefono: tempUser.telefono,
-                                      direccion: tempUser.direccion,
-                                      username: registerUserController
-                                          .userNameController.text
-                                          .trim(),
-                                      email: registerUserController
-                                          .emailController.text
-                                          .trim(),
-                                      password: registerUserController
-                                          .passwordController.text
-                                          .trim(),
-                                      rol: tempUser.rol,
-                                    );
-                                    if (res == null) {
-                                      ref
-                                          .read(userTempProvider.notifier)
-                                          .state = null;
-                                      context.pop();
-                                      context.pop();
-                                      context.pushReplacement(rutaDestino);
-                                    } else {
-                                      SnackbarHelper.showError('Error: $res');
-                                    }
-                                  }
-                                }
-                              : null,
+                          onPressed: _handleSave,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFF8B5CF6),
                             disabledBackgroundColor:

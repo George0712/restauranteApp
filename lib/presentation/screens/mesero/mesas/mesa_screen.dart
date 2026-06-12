@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:restaurante_app/core/helpers/snackbar_helper.dart';
+import 'package:restaurante_app/core/services/mesa_cleanup_service.dart';
 import 'package:restaurante_app/presentation/providers/login/auth_service.dart';
 import 'package:restaurante_app/presentation/widgets/modal_reservar_mesa.dart';
 import 'package:restaurante_app/presentation/widgets/payment_bottom_sheet.dart';
@@ -37,6 +38,7 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
   DateTime _relojActual = DateTime.now();
   final Map<int, DateTime> _ocupacionesProcesadas = {};
   final Set<int> _mesasEnProceso = {};
+  final MesaCleanupService _mesaCleanupService = MesaCleanupService();
 
   @override
   void initState() {
@@ -537,13 +539,35 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
     );
   }
 
-  void _ejecutarAccionPrincipal(MesaModel mesa) {
+  void _ejecutarAccionPrincipal(MesaModel mesa, WidgetRef ref) {
     switch (mesa.estado) {
       case 'disponible':
         _crearPedidoRapido(mesa, closeSheet: false);
         break;
       case 'ocupada':
-        _verPedido(mesa, closeSheet: false);
+        final pedidoId = mesa.pedidoId;
+        final esPropietario = pedidoId != null && pedidoId.isNotEmpty
+            ? ref.watch(pedidos.pedidoPorIdProvider(pedidoId)).maybeWhen(
+                data: (pedido) {
+                  if (pedido == null) return false;
+                  final meseroIdPedido = pedido['meseroId'] as String?;
+                  if (meseroIdPedido == null) return false;
+                  try {
+                    final user = ref.read(userModelProvider).value;
+                    return user?.uid == meseroIdPedido;
+                  } catch (e) {
+                    return false;
+                  }
+                },
+                orElse: () => false,
+              )
+            : false;
+
+        if (esPropietario) {
+          _verPedido(mesa, closeSheet: false);
+        } else {
+          SnackbarHelper.showInfo('Esta mesa está siendo atendida por otro mesero');
+        }
         break;
       case 'reservada':
         _confirmarLlegada(mesa, closeSheet: false);
@@ -639,13 +663,15 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
               ),
               itemBuilder: (context, index) {
                 final mesa = mesas[index];
-                return _buildMesaCard(mesa);
+                return Consumer(
+                  builder: (context, ref, child) => _buildMesaCard(mesa, ref),
+                );
               },
             ),
     );
   }
 
-  Widget _buildMesaCard(MesaModel mesa) {
+  Widget _buildMesaCard(MesaModel mesa, WidgetRef ref) {
     final isSelected = mesa.id == mesaSeleccionadaId;
     final colorEstado = _colorPorEstado(mesa.estado);
     final iconoEstado = _iconoPorEstado(mesa.estado);
@@ -664,7 +690,7 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
       },
       onDoubleTap: () {
         setState(() => mesaSeleccionadaId = mesa.id);
-        _ejecutarAccionPrincipal(mesa);
+        _ejecutarAccionPrincipal(mesa, ref);
       },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 300),
@@ -888,7 +914,18 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
   }
 
   void _verificarMesasExpiradas(List<MesaModel> mesas) {
+    final ahora = _mesaCleanupService.colombiaNow();
+
     for (final mesa in mesas) {
+      if (_mesaCleanupService.shouldReleaseMesa(mesa, ahora)) {
+        if (_mesasEnProceso.contains(mesa.id)) {
+          continue;
+        }
+        _mesasEnProceso.add(mesa.id);
+        unawaited(_liberarMesaPorCierreTurno(mesa));
+        continue;
+      }
+
       final hora = mesa.horaOcupacion;
 
       if (mesa.estado != 'ocupada' || hora == null) {
@@ -1056,6 +1093,39 @@ class _MesasScreenState extends ConsumerState<MesasScreen> {
       _ocupacionesProcesadas.remove(mesa.id);
     } finally {
       _mesasEnProceso.remove(mesa.id);
+    }
+  }
+
+  Future<void> _liberarMesaPorCierreTurno(MesaModel mesa) async {
+    try {
+      final pedidoId = mesa.pedidoId;
+      await _mesaCleanupService.liberarMesa(
+        mesa,
+        motivo: 'Liberación automática por cierre de turno',
+      );
+
+      if (pedidoId != null && pedidoId.isNotEmpty) {
+        ref.read(pedidos.pedidosProvider.notifier).eliminarPedido(pedidoId);
+      }
+
+      if (!mounted) {
+        return;
+      }
+
+      if (mesaSeleccionadaId == mesa.id) {
+        setState(() {
+          mesaSeleccionadaId = null;
+        });
+      }
+
+      SnackbarHelper.showInfo(
+        'Mesa ${mesa.id} liberada por cierre de turno.',
+      );
+    } catch (e) {
+      debugPrint('Error al liberar mesa ${mesa.id} por cierre de turno: $e');
+    } finally {
+      _mesasEnProceso.remove(mesa.id);
+      _ocupacionesProcesadas.remove(mesa.id);
     }
   }
 
@@ -1651,6 +1721,38 @@ class _AccionesRapidasMesaSheet extends ConsumerWidget {
         ];
 
       case 'ocupada':
+        final pedidoId = mesa.pedidoId;
+        final esPropietario = pedidoId != null && pedidoId.isNotEmpty
+            ? ref.watch(pedidos.pedidoPorIdProvider(pedidoId)).maybeWhen(
+                data: (pedido) {
+                  if (pedido == null) return false;
+                  final meseroIdPedido = pedido['meseroId'] as String?;
+                  if (meseroIdPedido == null) return false;
+                  try {
+                    final user = ref.read(userModelProvider).value;
+                    return user?.uid == meseroIdPedido;
+                  } catch (e) {
+                    return false;
+                  }
+                },
+                orElse: () => false,
+              )
+            : false;
+
+        if (!esPropietario) {
+          // Solo mostrar información, sin acciones
+          return [
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: Text(
+                'Esta mesa está siendo atendida por otro mesero',
+                style: TextStyle(color: Colors.white70, fontSize: 16),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ];
+        }
+
         final puedeCobrar = _puedeCobrarMesa(ref);
         final acciones = <Widget>[
           _buildAccionPrincipal(

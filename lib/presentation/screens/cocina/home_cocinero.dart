@@ -415,9 +415,17 @@ class _CardStackViewState extends ConsumerState<_CardStackView> {
                   );
                   HapticFeedback.mediumImpact();
                 },
-                backgroundColor: widget.emptyStateColor,
+                backgroundColor:
+                    widget.emptyStateColor.withValues(alpha: 0.18),
                 foregroundColor: Colors.white,
                 elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  side: BorderSide(
+                    color: widget.emptyStateColor.withValues(alpha: 0.85),
+                    width: 1.8,
+                  ),
+                ),
                 child: const Icon(Icons.first_page_rounded, size: 24),
               ),
             ),

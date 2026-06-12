@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
-
-final currencyFormat = NumberFormat.currency(locale: 'es_CO', symbol: '\$');
+import 'package:restaurante_app/core/utils/currency_formatter.dart';
 
 Widget buildNeonStatCard(
   WidgetRef ref,
@@ -59,13 +57,7 @@ Widget buildNeonStatCardWithValue(
 ) {
   String formattedValue;
   if (isCurrency) {
-    // Formato de moneda colombiana con separador de miles
-    final currencyFormat = NumberFormat.currency(
-      locale: 'es_CO',
-      symbol: '\$',
-      decimalDigits: 2, // Sin decimales
-    );
-    formattedValue = currencyFormat.format(value);
+    formattedValue = CurrencyFormatter.formatInt(value);
   } else {
     formattedValue = value.toString();
   }

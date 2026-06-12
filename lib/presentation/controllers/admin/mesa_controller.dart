@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:restaurante_app/core/services/mesa_cleanup_service.dart';
 import 'package:restaurante_app/data/models/mesa_model.dart';
 
 class MesaController {
@@ -176,5 +177,26 @@ class MesaController {
   void limpiarFormulario() {
     numeroMesaController.clear();
     capacidadController.clear();
+  }
+
+  Future<String?> liberarMesa(
+    MesaModel mesa,
+    MesaCleanupService cleanupService,
+  ) async {
+    try {
+      final estado = mesa.estado.toLowerCase();
+      if (estado != 'ocupada' && estado != 'reservada') {
+        return 'La mesa ya está disponible';
+      }
+
+      await cleanupService.liberarMesa(
+        mesa,
+        motivo: 'Liberación manual por administrador',
+      );
+
+      return null;
+    } catch (e) {
+      return 'Error al liberar la mesa: $e';
+    }
   }
 }

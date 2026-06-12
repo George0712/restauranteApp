@@ -29,11 +29,6 @@ class _CreateCocineroScreenState extends ConsumerState<CreateCocineroScreen> {
     _clearFormFields();
     final controller = ref.read(registerUserControllerProvider);
 
-    controller.nombreController.addListener(_validateFields);
-    controller.apellidosController.addListener(_validateFields);
-    controller.telefonoController.addListener(_validateFields);
-    controller.direccionController.addListener(_validateFields);
-
     isEditing = widget.user != null;
 
     if (isEditing) {
@@ -44,16 +39,46 @@ class _CreateCocineroScreenState extends ConsumerState<CreateCocineroScreen> {
     }
   }
 
-  @override
-  void dispose() {
-    // Remover listeners
-    final controller = ref.read(registerUserControllerProvider);
-    controller.nombreController.removeListener(_validateFields);
-    controller.apellidosController.removeListener(_validateFields);
-    controller.telefonoController.removeListener(_validateFields);
-    controller.direccionController.removeListener(_validateFields);
-    
-    super.dispose();
+  Future<void> _handleContinue() async {
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      SnackbarHelper.showWarning(
+          'Por favor corrige los errores en el formulario');
+      return;
+    }
+
+    final registerUserController = ref.read(registerUserControllerProvider);
+
+    if (isEditing) {
+      final res = await registerUserController.updateUserPersonalInfo(
+        widget.user!.copyWith(
+          nombre: registerUserController.nombreController.text.trim(),
+          apellidos: registerUserController.apellidosController.text.trim(),
+          telefono: registerUserController.telefonoController.text.trim(),
+          direccion: registerUserController.direccionController.text.trim(),
+        ),
+      );
+      if (!mounted) return;
+      if (res == null) {
+        context.pop();
+      } else {
+        SnackbarHelper.showError('Error: $res');
+      }
+    } else {
+      const rol = 'cocinero';
+      final partialUser = UserModel(
+        uid: '',
+        nombre: registerUserController.nombreController.text.trim(),
+        apellidos: registerUserController.apellidosController.text.trim(),
+        telefono: registerUserController.telefonoController.text.trim(),
+        direccion: registerUserController.direccionController.text.trim(),
+        email: '',
+        username: '',
+        rol: rol,
+      );
+      ref.read(userTempProvider.notifier).state = partialUser;
+      if (!mounted) return;
+      context.push('/admin/manage/cocinero/create-credentials');
+    }
   }
 
   void _clearFormFields() {
@@ -72,13 +97,6 @@ class _CreateCocineroScreenState extends ConsumerState<CreateCocineroScreen> {
         ref.read(profileImageProvider.notifier).clearImage();
       }
     });
-  }
-
-  void _validateFields() {
-    if (!mounted) return;
-    final registerUserController = ref.read(registerUserControllerProvider);
-    final isValid = registerUserController.areFieldsContactDataValid();
-    ref.read(isContactInfoValidProvider.notifier).state = isValid;
   }
 
   Future<void> _handleImageSelection() async {
@@ -193,12 +211,10 @@ class _CreateCocineroScreenState extends ConsumerState<CreateCocineroScreen> {
   @override
   Widget build(BuildContext context) {
     final registerUserController = ref.watch(registerUserControllerProvider);
-    final areFieldsValid = ref.watch(isContactInfoValidProvider);
     final profileImage = ref.watch(profileImageProvider);
     final theme = Theme.of(context);
     final size = MediaQuery.of(context).size;
     final isTablet = size.width > 600;
-    const rol = 'cocinero';
 
     return Scaffold(
       appBar: AppBar(
@@ -371,7 +387,7 @@ class _CreateCocineroScreenState extends ConsumerState<CreateCocineroScreen> {
                                 ? 'Ingrese una dirección'
                                 : AppConstants.addressRegex.hasMatch(value)
                                     ? null
-                                    : 'La dirección no es válida',
+                                    : 'Ingrese al menos 5 caracteres válidos',
                           ),
                         ],
                       ),
@@ -395,61 +411,7 @@ class _CreateCocineroScreenState extends ConsumerState<CreateCocineroScreen> {
                         ),
                         const SizedBox(width: 12),
                         ElevatedButton(
-                          onPressed: areFieldsValid &&
-                                  (_formKey.currentState?.validate() ?? false)
-                              ? () async {
-                                  if (isEditing) {
-                                    final res = await registerUserController
-                                        .updateUserPersonalInfo(
-                                      widget.user!.copyWith(
-                                        nombre: registerUserController
-                                            .nombreController.text
-                                            .trim(),
-                                        apellidos: registerUserController
-                                            .apellidosController.text
-                                            .trim(),
-                                        telefono: registerUserController
-                                            .telefonoController.text
-                                            .trim(),
-                                        direccion: registerUserController
-                                            .direccionController.text
-                                            .trim(),
-                                      ),
-                                    );
-                                    if (!mounted) return;
-                                    if (res == null) {
-                                      context.pop();
-                                    } else {
-                                      SnackbarHelper.showError('Error: $res');
-                                    }
-                                  } else {
-                                    // Crear usuario temporal y continuar al siguiente paso fuera de esta pantalla
-                                    final partialUser = UserModel(
-                                      uid: '',
-                                      nombre: registerUserController
-                                          .nombreController.text
-                                          .trim(),
-                                      apellidos: registerUserController
-                                          .apellidosController.text
-                                          .trim(),
-                                      telefono: registerUserController
-                                          .telefonoController.text
-                                          .trim(),
-                                      direccion: registerUserController
-                                          .direccionController.text
-                                          .trim(),
-                                      email: '',
-                                      username: '',
-                                      rol: rol,
-                                    );
-                                    ref.read(userTempProvider.notifier).state =
-                                        partialUser;
-                                    if (!mounted) return;
-                                    context.push(
-                                        '/admin/manage/cocinero/create-credentials');
-                                  }
-                                }
-                              : null,
+                          onPressed: _handleContinue,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFF8B5CF6),
                             disabledBackgroundColor:
